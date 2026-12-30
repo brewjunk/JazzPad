@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import App from "./App.svelte";
-import type { FileContents } from "./lib/ipc";
+import { type FileContents, NEW_FILE_FORMAT } from "./lib/ipc";
 import { createFakeIpc } from "./test/fakeIpc";
 import { useWindowsTheme } from "./test/theme";
 
@@ -73,11 +73,12 @@ describe("starting", () => {
 describe("opening and saving", () => {
   it("saves an unedited file exactly as it was", async () => {
     const text = "one\r\ntwo\nthree\rfour  \n\r\n\r\t end";
-    const app = await startWith({ text, bom: true });
+    const format = { encoding: "utf-16le", bom: true } as const;
+    const app = await startWith({ text, format });
     expect(shownText()).toBe("one\ntwo\nthree\nfour  \n\n\n\t end");
     await save(app);
     expect(app.fake.text(NOTE)).toBe(text);
-    expect(app.fake.bom(NOTE)).toBe(true);
+    expect(app.fake.format(NOTE)).toEqual(format);
   });
 
   it("asks where to save a new file once, and uses Windows line endings without a BOM", async () => {
@@ -86,7 +87,7 @@ describe("opening and saving", () => {
     app.fake.pickToSave("C:/Files/new.py");
     await save(app);
     expect(app.fake.text("C:/Files/new.py")).toBe("a\r\nb\r\n");
-    expect(app.fake.bom("C:/Files/new.py")).toBe(false);
+    expect(app.fake.format("C:/Files/new.py")).toEqual({ encoding: "utf-8", bom: false });
     await waitFor(() => expect(app.fake.title).toBe("new.py - JazzPad"));
 
     type("c");
@@ -165,6 +166,54 @@ describe("opening and saving", () => {
     type("b");
     await save(app);
     await waitFor(() => expect(app.fake.title).toBe("note.txt - JazzPad"));
+  });
+});
+
+describe("encodings", () => {
+  const format = { encoding: "windows-1252", bom: false } as const;
+
+  it("asks before converting a file to UTF-8, and cancelling changes nothing", async () => {
+    const app = await startWith({ text: "caf\u00e9", format });
+    type("\u2192 ");
+    await app.user.keyboard("{Control>}s{/Control}");
+    expect(await question()).toHaveTextContent("Convert note.txt to UTF-8?");
+    expect(await question()).toHaveTextContent("\u2192");
+    await answer(app.user, "Cancel");
+    await noQuestion();
+    expect(app.fake.text(NOTE)).toBe("caf\u00e9");
+    expect(shownText()).toBe("\u2192 caf\u00e9");
+    expect(tabs()).toEqual(["note.txt \u25cf"]);
+
+    await app.user.keyboard("{Control>}s{/Control}");
+    await answer(app.user, "Convert and save");
+    await waitFor(() => expect(tabs()).toEqual(["note.txt"]));
+    expect(app.fake.text(NOTE)).toBe("\u2192 caf\u00e9");
+    expect(app.fake.format(NOTE)).toEqual(NEW_FILE_FORMAT);
+
+    // It is a UTF-8 file from now on, so there is nothing more to ask.
+    type("\u2190 ");
+    await save(app);
+    expect(app.fake.format(NOTE)).toEqual(NEW_FILE_FORMAT);
+  });
+
+  it("keeps the encoding when every character fits, also under another name", async () => {
+    const app = await startWith({ text: "caf\u00e9", format });
+    type("\u00fc");
+    app.fake.pickToSave("C:/Files/copy.txt");
+    await app.user.keyboard("{Control>}{Shift>}s{/Shift}{/Control}");
+    await waitFor(() => expect(app.fake.text("C:/Files/copy.txt")).toBe("\u00fccaf\u00e9"));
+    expect(app.fake.format("C:/Files/copy.txt")).toEqual(format);
+  });
+
+  it("keeps the window open when a conversion is cancelled on the way out", async () => {
+    const app = await startWith({ text: "a", format });
+    type("\u2192");
+    const closed = app.fake.closeWindow();
+    await answer(app.user, "Save all");
+    await waitFor(async () => expect(await question()).toHaveTextContent("Convert"));
+    await answer(app.user, "Cancel");
+    expect(await closed).toBe(false);
+    expect(app.fake.saves).toBe(0);
   });
 });
 

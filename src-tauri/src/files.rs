@@ -1,13 +1,12 @@
 //! The file engine: the only part of JazzPad that reads and writes the user's files.
 
+use crate::encoding::{decode, encode, Format};
 use serde::Serialize;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-
-const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
 
 /// Characters of the file's name used in a temporary name. Windows allows 255 per name,
 /// and the rest of the temporary name has to fit as well.
@@ -28,9 +27,9 @@ pub struct FileError(pub String);
 
 #[derive(Debug)]
 pub struct OpenedFile {
-    /// UTF-8, without the byte order mark.
-    pub text: Vec<u8>,
-    pub bom: bool,
+    /// Without the byte order mark.
+    pub text: String,
+    pub format: Format,
 }
 
 impl From<&str> for FileError {
@@ -62,15 +61,8 @@ pub fn open_file(path: &Path) -> Result<OpenedFile, FileError> {
     if path.is_dir() {
         return Err("This is a folder, not a file.".into());
     }
-    let mut text = retry_while_locked(|| fs::read(path))?;
-    let bom = text.starts_with(UTF8_BOM);
-    if bom {
-        text.drain(..UTF8_BOM.len());
-    }
-    if std::str::from_utf8(&text).is_err() {
-        return Err("This file is not UTF-8 text. JazzPad cannot open it yet without damaging it.".into());
-    }
-    Ok(OpenedFile { text, bom })
+    let (text, format) = decode(retry_while_locked(|| fs::read(path))?)?;
+    Ok(OpenedFile { text, format })
 }
 
 /// The same answer for every path that leads to the same file, whatever its case, slashes, short
@@ -88,8 +80,16 @@ pub fn identify(path: &Path) -> String {
         .into_owned()
 }
 
-/// Replaces the file only once the new version is fully on disk.
-pub fn save_file(path: &Path, text: &[u8], bom: bool) -> Result<(), FileError> {
+/// Replaces the file only once the new version is fully on disk. If the encoding does not have one
+/// of the characters, this answers with the first one and leaves the file alone.
+pub fn save_file(path: &Path, text: &str, format: Format) -> Result<Option<char>, FileError> {
+    match encode(text, format) {
+        Ok(bytes) => replace_file(path, &bytes).map(|()| None),
+        Err(misfit) => Ok(Some(misfit)),
+    }
+}
+
+fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), FileError> {
     let target = resolve_target(path)?;
     // Renaming would replace a read-only file, which writing to it never does.
     if fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {
@@ -97,7 +97,7 @@ pub fn save_file(path: &Path, text: &[u8], bom: bool) -> Result<(), FileError> {
     }
     let is_new = !target.exists();
     let temporary = temporary_sibling(&target);
-    let result = write_new_file(&temporary, text, bom)
+    let result = write_new_file(&temporary, bytes)
         .and_then(|()| retry_while_locked(|| replace_with(&temporary, &target)));
     // Without the original, the new version is the only copy left.
     if result.is_err() && (is_new || target.exists()) {
@@ -177,12 +177,9 @@ fn replace_with(temporary: &Path, target: &Path) -> io::Result<()> {
     fs::rename(temporary, target)
 }
 
-fn write_new_file(path: &Path, text: &[u8], bom: bool) -> io::Result<()> {
+fn write_new_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = fs::File::create(path)?;
-    if bom {
-        file.write_all(UTF8_BOM)?;
-    }
-    file.write_all(text)?;
+    file.write_all(bytes)?;
     // Without this, a power cut could leave an empty file behind.
     file.sync_all()
 }

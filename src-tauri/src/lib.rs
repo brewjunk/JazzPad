@@ -1,3 +1,4 @@
+pub mod encoding;
 pub mod files;
 pub mod settings;
 pub mod transfer;
@@ -20,22 +21,22 @@ async fn run_blocking<T: Send + 'static>(
 
 #[tauri::command]
 async fn open_file(path: PathBuf) -> Result<Response, FileError> {
-    let frame = run_blocking(move || Ok(opened_frame(&files::open_file(&path)?))).await?;
+    let frame = run_blocking(move || opened_frame(&files::open_file(&path)?)).await?;
     Ok(Response::new(frame))
 }
 
 #[tauri::command]
-async fn save_file(request: Request<'_>) -> Result<(), FileError> {
+async fn save_file(request: Request<'_>) -> Result<Option<char>, FileError> {
     let InvokeBody::Raw(text) = request.body() else {
         return Err("The text did not arrive as raw bytes.".into());
     };
-    let text = text.clone();
+    let text = String::from_utf8(text.clone()).map_err(|error| FileError(error.to_string()))?;
     let header = request
         .headers()
         .get(FILE_HEADER)
         .ok_or("The file name did not arrive.")?;
-    let SaveHeader { path, bom } = SaveHeader::parse(header.as_bytes())?;
-    run_blocking(move || files::save_file(&path, &text, bom)).await
+    let SaveHeader { path, format } = SaveHeader::parse(header.as_bytes())?;
+    run_blocking(move || files::save_file(&path, &text, format)).await
 }
 
 #[tauri::command]

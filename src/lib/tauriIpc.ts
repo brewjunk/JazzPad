@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { Ipc } from "./ipc";
+import type { FileFormat, Ipc } from "./ipc";
 
 /** The other side of `src-tauri/src/transfer.rs`, which describes how files travel as raw bytes. */
 const FILE_HEADER = "x-jazzpad-file";
@@ -17,12 +17,12 @@ export function createTauriIpc(): Ipc {
       const header = new TextDecoder().decode(new Uint8Array(frame, 4, textStart - 4));
       // The engine took the byte order mark off. Another one is part of the text.
       const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-      const { bom } = JSON.parse(header) as { bom: boolean };
-      return { text: decoder.decode(new Uint8Array(frame, textStart)), bom };
+      const format = JSON.parse(header) as FileFormat;
+      return { text: decoder.decode(new Uint8Array(frame, textStart)), format };
     },
-    async saveFile(path, { text, bom }) {
-      const header = encodeURIComponent(JSON.stringify({ path, bom }));
-      await invoke("save_file", new TextEncoder().encode(text), {
+    async saveFile(path, { text, format }) {
+      const header = encodeURIComponent(JSON.stringify({ path, ...format }));
+      return invoke<string | null>("save_file", new TextEncoder().encode(text), {
         headers: { [FILE_HEADER]: header },
       }).catch(asError);
     },

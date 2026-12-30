@@ -1,4 +1,4 @@
-import type { FileContents, Ipc, Theme } from "../lib/ipc";
+import { type FileContents, type Ipc, NEW_FILE_FORMAT, type Theme } from "../lib/ipc";
 import { useWindowsTheme } from "./theme";
 
 /** Stands in for the file engine, with a disk in memory. */
@@ -16,7 +16,7 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     suggestedPaths: [] as string[],
     saves: 0,
     text: (path: string) => disk.get(path)?.text,
-    bom: (path: string) => disk.get(path)?.bom,
+    format: (path: string) => disk.get(path)?.format,
     /** The theme to start with next time. */
     rememberedTheme: null as Theme | null,
     minimized: 0,
@@ -29,7 +29,7 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     work: (path: string) => void failures.delete(path),
     /** Opening this file takes until the returned function is called. */
     openSlowly: (path: string, text: string) => {
-      disk.set(path, { text, bom: false });
+      disk.set(path, { text, format: NEW_FILE_FORMAT });
       let finish = () => {};
       slow.set(path, new Promise((resolve) => (finish = resolve)));
       return () => finish();
@@ -55,8 +55,12 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
       saveFile: async (path, contents) => {
         const failure = failures.get(path);
         if (failure) throw failure;
+        // Near enough to Windows-1252 for a test.
+        const misfit = /[^\0-\xff]/u.exec(contents.text);
+        if (contents.format.encoding === "windows-1252" && misfit) return misfit[0];
         fake.saves += 1;
         disk.set(path, { ...contents });
+        return null;
       },
       identifyFile: async (path) => links.get(path) ?? path.replaceAll("\\", "/").toLowerCase(),
       setTitle: (title) => void (fake.title = title),
@@ -71,7 +75,7 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     } satisfies Ipc,
   };
   for (const [path, contents] of Object.entries(files)) {
-    disk.set(path, typeof contents === "string" ? { text: contents, bom: false } : contents);
+    disk.set(path, typeof contents === "string" ? { text: contents, format: NEW_FILE_FORMAT } : contents);
   }
   return fake;
 }

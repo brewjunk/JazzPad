@@ -1,4 +1,4 @@
-import type { Ipc, Theme } from "./ipc";
+import { type Ipc, NEW_FILE_FORMAT, type Theme } from "./ipc";
 import { OpenFile, type Place } from "./openFile.svelte";
 import { fileName } from "./paths";
 
@@ -178,6 +178,7 @@ export class Workspace {
 
   /** Saves to `place`, or asks for one if it is `null`. Answers whether the file was saved. */
   async #save(file: OpenFile, place: Place | null): Promise<boolean> {
+    let { format } = file;
     for (;;) {
       let title = `Could not save ${file.name}`;
       try {
@@ -192,9 +193,22 @@ export class Workspace {
           }
         }
         const { version, contents } = file;
-        await this.ipc.saveFile(place.path, contents);
-        file.markSaved(place, version);
-        return true;
+        const misfit = await this.ipc.saveFile(place.path, { ...contents, format });
+        if (misfit === null) {
+          file.markSaved(place, version, format);
+          return true;
+        }
+        // Only Windows-1252 lacks characters.
+        const answer = await this.#ask(
+          `Convert ${file.name} to UTF-8?`,
+          `Its encoding, Windows-1252, does not have the character “${misfit}”. UTF-8 has them all, but some older programs cannot read it.`,
+          [
+            { label: "Cancel", isCancel: true },
+            { label: "Convert and save", isDefault: true },
+          ],
+        );
+        if (answer === "Cancel") return false;
+        format = NEW_FILE_FORMAT;
       } catch (error) {
         const answer = await this.#ask(title, reasonOf(error), [
           { label: "Cancel", isCancel: true },

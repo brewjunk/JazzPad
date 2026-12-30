@@ -1,6 +1,7 @@
 //! How file contents travel to and from the window: as raw bytes, because turning them into JSON
 //! would be slow for large files. `src/lib/tauriIpc.ts` is the other side.
 
+use crate::encoding::Format;
 use crate::files::{FileError, OpenedFile};
 use percent_encoding::percent_decode;
 use serde::Deserialize;
@@ -13,7 +14,8 @@ pub const FILE_HEADER: &str = "x-jazzpad-file";
 #[derive(Debug, Deserialize)]
 pub struct SaveHeader {
     pub path: PathBuf,
-    pub bom: bool,
+    #[serde(flatten)]
+    pub format: Format,
 }
 
 impl SaveHeader {
@@ -24,11 +26,12 @@ impl SaveHeader {
 }
 
 /// The length of the header (u32, little endian), the header as JSON, and the text.
-pub fn opened_frame(opened: &OpenedFile) -> Vec<u8> {
-    let header = serde_json::json!({ "bom": opened.bom }).to_string();
+pub fn opened_frame(opened: &OpenedFile) -> Result<Vec<u8>, FileError> {
+    let header =
+        serde_json::to_string(&opened.format).map_err(|error| FileError(error.to_string()))?;
     let mut frame = Vec::with_capacity(4 + header.len() + opened.text.len());
     frame.extend_from_slice(&(header.len() as u32).to_le_bytes());
     frame.extend_from_slice(header.as_bytes());
-    frame.extend_from_slice(&opened.text);
-    frame
+    frame.extend_from_slice(opened.text.as_bytes());
+    Ok(frame)
 }

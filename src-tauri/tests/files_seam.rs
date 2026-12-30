@@ -1,5 +1,6 @@
 //! The file engine, tested on real files. Expected bytes are written out by hand.
 
+use jazzpad_lib::encoding::{Encoding, Format};
 use jazzpad_lib::files::{identify, open_file, save_file};
 use std::fs;
 use std::path::PathBuf;
@@ -29,18 +30,32 @@ fn set_readonly(path: &PathBuf, readonly: bool) {
 
 #[test]
 fn an_unedited_file_is_saved_with_the_same_bytes() {
-    let samples: [&[u8]; 6] = [
+    let every_byte_but_zero: Vec<u8> = (0..20).flat_map(|_| b'A'..=b'z').chain(1..=255).collect();
+    let samples: [&[u8]; 17] = [
         b"",
         b"one\r\ntwo\nthree\rfour  \r\n\r\n",
         b"no final newline\t ",
         "caf\u{e9} \u{1f408} \u{2028}\r\n".as_bytes(),
         b"\xEF\xBB\xBFwith a BOM\r\n",
         b"\xEF\xBB\xBF\xEF\xBB\xBFtwo BOMs",
+        b"\xEF\xBB\xBFmixed\r\nline\nendings\rno final one",
+        b"\xEF\xBB\xBF",
+        // UTF-16, little and big endian: with and without a byte order mark.
+        b"\xFF\xFEa\0\r\0\n\0\xE9\0\n\0\x3D\xD8\x08\xDC\r\0b\0",
+        b"\xFE\xFF\0a\0\r\0\n\0\xE9\0\n\xD8\x3D\xDC\x08\0\r\0b",
+        b"a\0\r\0\n\0\xE9\0\n\0\xAC\x20\r\0b\0",
+        b"\0a\0\r\0\n\0\xE9\0\n\x20\xAC\0\r\0b",
+        b"\xFF\xFE",
+        b"\xFE\xFF",
+        // Windows-1252, also with the bytes it leaves undefined.
+        b"caf\xE9 \x80\r\none\ntwo\rthree",
+        b"\x81 \x8D \x8F \x90 \x9D",
+        &every_byte_but_zero,
     ];
     for bytes in samples {
         let (_dir, path) = file_with(bytes);
         let opened = open_file(&path).unwrap();
-        save_file(&path, &opened.text, opened.bom).unwrap();
+        assert_eq!(save_file(&path, &opened.text, opened.format).unwrap(), None);
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 }
@@ -49,15 +64,92 @@ fn an_unedited_file_is_saved_with_the_same_bytes() {
 fn the_byte_order_mark_is_not_part_of_the_text() {
     let (_dir, path) = file_with(b"\xEF\xBB\xBFhello");
     let opened = open_file(&path).unwrap();
-    assert_eq!(opened.text, b"hello");
-    assert!(opened.bom);
+    assert_eq!(opened.text, "hello");
+    assert!(opened.format.bom);
 }
 
 #[test]
-fn a_file_that_is_not_utf8_is_refused_with_a_reason() {
-    let (_dir, path) = file_with(b"caf\xE9");
-    let error = open_file(&path).unwrap_err();
-    assert!(error.0.contains("UTF-8"), "{}", error.0);
+fn every_encoding_opens_with_the_right_text_and_is_kept_after_an_edit() {
+    use Encoding::*;
+    /// The bytes, their text, encoding and byte order mark, and the bytes with a euro sign added.
+    type Sample = (&'static [u8], &'static str, Encoding, bool, &'static [u8]);
+    let samples: [Sample; 7] = [
+        (b"\xC3\xA9\n", "\u{e9}\n", Utf8, false, b"\xC3\xA9\n\xE2\x82\xAC"),
+        (b"\xEF\xBB\xBF\xC3\xA9\n", "\u{e9}\n", Utf8, true, b"\xEF\xBB\xBF\xC3\xA9\n\xE2\x82\xAC"),
+        (b"\xFF\xFE\xE9\0\n\0", "\u{e9}\n", Utf16Le, true, b"\xFF\xFE\xE9\0\n\0\xAC\x20"),
+        (b"\xFE\xFF\0\xE9\0\n", "\u{e9}\n", Utf16Be, true, b"\xFE\xFF\0\xE9\0\n\x20\xAC"),
+        (b"\xE9\0\n\0", "\u{e9}\n", Utf16Le, false, b"\xE9\0\n\0\xAC\x20"),
+        (b"\0\xE9\0\n", "\u{e9}\n", Utf16Be, false, b"\0\xE9\0\n\x20\xAC"),
+        (b"\xE9\x93x\x94\n", "\u{e9}\u{201C}x\u{201D}\n", Windows1252, false, b"\xE9\x93x\x94\n\x80"),
+    ];
+    for (bytes, text, encoding, bom, edited) in samples {
+        let (_dir, path) = file_with(bytes);
+        let opened = open_file(&path).unwrap();
+        assert_eq!(opened.text, text);
+        assert_eq!(opened.format, Format { encoding, bom });
+        let euro = format!("{text}\u{20AC}");
+        assert_eq!(save_file(&path, &euro, opened.format).unwrap(), None);
+        assert_eq!(fs::read(&path).unwrap(), edited, "{encoding:?}, {bom}");
+    }
+}
+
+#[test]
+fn a_character_that_does_not_fit_is_reported_and_the_file_left_alone() {
+    let (dir, path) = file_with(b"caf\xE9");
+    let format = open_file(&path).unwrap().format;
+    // The last one is what the byte 0x80 would be if it were not the euro sign.
+    for (text, misfit) in [("a\u{2192}\u{1f408}", '\u{2192}'), ("\u{80}", '\u{80}')] {
+        assert_eq!(save_file(&path, text, format).unwrap(), Some(misfit));
+        assert_eq!(fs::read(&path).unwrap(), b"caf\xE9");
+    }
+    assert_eq!(names_in(&dir), ["note.txt"]);
+}
+
+#[test]
+fn binary_files_are_refused_with_a_reason() {
+    let samples: [&[u8]; 8] = [
+        b"\x89PNG\r\n\x1A\n\0\0\0\rIHDR\0\0\x01\0\0\0\x01\0\x08\x06\0\0\0",
+        b"MZ\x90\0\x03\0\0\0\x04\0\0\0\xFF\xFF\0\0\xB8\0\0\0",
+        b"mostly text with one \0 in it",
+        // Compressed data without a zero byte.
+        b"\x1F\x8B\x08\x08\xE2\x15\x03\x9C\xCB\x48\xCD\xC9\x01\x05\x86\xA6\x10\x36",
+        // Small numbers of 16 bits, which have zeros where UTF-16 would.
+        b"\x01\0\x02\0\x03\0\x04\0\x05\0\x06\0",
+        // UTF-16 without a byte order mark, but with too few zeros to be sure.
+        b"\x2D\x4E\x87\x65\x57\x5B\x26\x7B\n\0",
+        // UTF-32 with its byte order mark.
+        b"\xFF\xFE\0\0a\0\0\0",
+        b"\xFF\xFEa\0\0\0b\0",
+    ];
+    for bytes in samples {
+        let (_dir, path) = file_with(bytes);
+        let error = open_file(&path).unwrap_err();
+        assert!(error.0.contains("binary"), "{bytes:?}: {}", error.0);
+    }
+}
+
+#[test]
+fn files_that_could_not_be_written_back_the_same_are_refused_with_a_reason() {
+    let samples: [(&[u8], &str); 4] = [
+        (b"\xEF\xBB\xBFcaf\xE9", "UTF-8"),
+        (b"\xFF\xFEa\0b", "UTF-16"),
+        (b"\xFF\xFEa\0\x3D\xD8b\0", "UTF-16"),
+        (b"\xFE\xFF\0a\xDC\x08\0b", "UTF-16"),
+    ];
+    for (bytes, encoding) in samples {
+        let (_dir, path) = file_with(bytes);
+        let error = open_file(&path).unwrap_err();
+        assert!(error.0.contains(encoding), "{}", error.0);
+        assert!(error.0.contains("damaging"), "{}", error.0);
+    }
+}
+
+#[test]
+fn a_log_with_terminal_colours_is_text() {
+    for text in [&b"\x1B[31merror\x1B[0m\r\n"[..], b"\x1B[31mcaf\xE9\x1B[0m\x08\x07\x0C\r\n"] {
+        let (_dir, path) = file_with(text);
+        assert!(open_file(&path).unwrap().text.starts_with("\x1B[31m"));
+    }
 }
 
 #[test]
@@ -73,7 +165,7 @@ fn a_missing_file_and_a_folder_are_refused_with_a_reason() {
 fn a_new_file_is_created_and_leaves_nothing_else_behind() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("new.py");
-    save_file(&path, b"print(1)\r\n", false).unwrap();
+    save_file(&path, "print(1)\r\n", Format::default()).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"print(1)\r\n");
     assert_eq!(names_in(&dir), ["new.py"]);
 }
@@ -82,9 +174,9 @@ fn a_new_file_is_created_and_leaves_nothing_else_behind() {
 fn a_read_only_file_opens_but_is_not_replaced() {
     let (dir, path) = file_with(b"original");
     set_readonly(&path, true);
-    assert_eq!(open_file(&path).unwrap().text, b"original");
+    assert_eq!(open_file(&path).unwrap().text, "original");
 
-    let error = save_file(&path, b"changed", false).unwrap_err();
+    let error = save_file(&path, "changed", Format::default()).unwrap_err();
 
     assert!(error.0.contains("read-only"), "{}", error.0);
     assert_eq!(fs::read(&path).unwrap(), b"original");
@@ -96,7 +188,7 @@ fn a_read_only_file_opens_but_is_not_replaced() {
 fn saving_into_a_missing_folder_fails_without_creating_it() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("gone");
-    let error = save_file(&folder.join("a.txt"), b"text", false).unwrap_err();
+    let error = save_file(&folder.join("a.txt"), "text", Format::default()).unwrap_err();
     assert!(error.0.contains("folder"), "{}", error.0);
     assert!(!folder.exists());
 }
@@ -106,7 +198,7 @@ fn a_file_that_does_not_exist_yet_is_recognised_once_it_does() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("new.txt");
     let before = identify(&path);
-    save_file(&path, b"", false).unwrap();
+    save_file(&path, "", Format::default()).unwrap();
     assert_eq!(identify(&path), before);
     assert_ne!(identify(&dir.path().join("other.txt")), before);
 }
@@ -128,7 +220,7 @@ mod windows {
             thread::sleep(Duration::from_millis(100));
             drop(lock);
         });
-        save_file(&path, b"changed", false).unwrap();
+        save_file(&path, "changed", Format::default()).unwrap();
         other_program.join().unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"changed");
     }
@@ -137,7 +229,7 @@ mod windows {
     fn a_lasting_lock_fails_and_leaves_the_original_whole() {
         let (dir, path) = file_with(b"original");
         let lock = OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
-        let error = save_file(&path, b"changed", false).unwrap_err();
+        let error = save_file(&path, "changed", Format::default()).unwrap_err();
         assert!(error.0.contains("another program"), "{}", error.0);
         drop(lock);
         assert_eq!(fs::read(&path).unwrap(), b"original");
@@ -161,7 +253,7 @@ mod windows {
         let permissions_before = permissions();
         let created = fs::metadata(&path).unwrap().creation_time();
 
-        save_file(&path, b"changed", false).unwrap();
+        save_file(&path, "changed", Format::default()).unwrap();
 
         assert_eq!(fs::read(&path).unwrap(), b"changed");
         assert_eq!(fs::read(&stream).unwrap(), b"from elsewhere");
@@ -211,7 +303,7 @@ mod windows {
             return;
         }
         assert_eq!(identify(&link), identify(&target));
-        save_file(&link, b"changed", false).unwrap();
+        save_file(&link, "changed", Format::default()).unwrap();
         assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(fs::read(&target).unwrap(), b"changed");
     }

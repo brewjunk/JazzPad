@@ -1,5 +1,6 @@
 //! What JazzPad remembers between starts, in its own data folder.
 
+use crate::encoding::Format;
 use crate::files::{save_file, FileError};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -32,7 +33,8 @@ impl Settings {
 
     pub fn save(&self, folder: &Path) -> Result<(), FileError> {
         fs::create_dir_all(folder)?;
-        let json = serde_json::to_vec_pretty(self).map_err(|error| FileError(error.to_string()))?;
-        save_file(&folder.join(FILE_NAME), &json, false)
+        let json = serde_json::to_string_pretty(self).map_err(|error| FileError(error.to_string()))?;
+        save_file(&folder.join(FILE_NAME), &json, Format::default())?;
+        Ok(())
     }
 }

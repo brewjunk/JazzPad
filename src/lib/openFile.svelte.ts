@@ -2,7 +2,7 @@ import { Compartment, EditorState, type StateEffect, type Text } from "@codemirr
 import { EditorView } from "@codemirror/view";
 import { untrack } from "svelte";
 import { editorSetup } from "./editorSetup";
-import type { FileContents } from "./ipc";
+import { type FileContents, type FileFormat, NEW_FILE_FORMAT } from "./ipc";
 import { languageOf } from "./languages";
 import {
   keepLineEndings,
@@ -29,7 +29,8 @@ export interface Place {
 export class OpenFile {
   /** `null` until a new file is saved. */
   place = $state.raw<Place | null>(null);
-  readonly bom: boolean;
+  /** Changes only if the user lets a file be converted. */
+  format = $state.raw(NEW_FILE_FORMAT);
   readonly name = $derived.by(() => {
     if (this.place) return fileName(this.place.path);
     return this.number === 1 ? "Untitled" : `Untitled ${this.number}`;
@@ -48,11 +49,11 @@ export class OpenFile {
   /** `number` tells files that were never saved apart. */
   constructor(
     place: Place | null,
-    { text, bom }: FileContents = { text: "", bom: false },
+    { text, format }: FileContents = { text: "", format: NEW_FILE_FORMAT },
     readonly number = 1,
   ) {
     this.place = place;
-    this.bom = bom;
+    this.format = format;
     this.#state = EditorState.create({
       doc: text,
       extensions: [editorSetup, keepLineEndings(text), this.#language.of([])],
@@ -72,12 +73,13 @@ export class OpenFile {
   }
 
   get contents(): FileContents {
-    return { text: textWithLineEndings(this.#state), bom: this.bom };
+    return { text: textWithLineEndings(this.#state), format: this.format };
   }
 
   /** `version` is what was written, which may be older than what is in the editor now. */
-  markSaved(place: Place, version: Version) {
+  markSaved(place: Place, version: Version, format: FileFormat) {
     this.#saved = version;
+    this.format = format;
     if (place === this.place) return;
     this.place = place;
     void this.#loadLanguage();

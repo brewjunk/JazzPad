@@ -1,7 +1,18 @@
+export type Encoding = "utf-8" | "utf-16le" | "utf-16be" | "windows-1252";
+
+/** How a text is written to disk. */
+export interface FileFormat {
+  encoding: Encoding;
+  /** Whether it starts with a byte order mark. */
+  bom: boolean;
+}
+
+export const NEW_FILE_FORMAT: FileFormat = { encoding: "utf-8", bom: false };
+
 /** The text of a file, with its own line endings and without its byte order mark. */
 export interface FileContents {
   text: string;
-  bom: boolean;
+  format: FileFormat;
 }
 
 export type Theme = "light" | "dark";
@@ -14,8 +25,11 @@ export interface Ipc {
   pickFileToSave(suggestedPath: string): Promise<string | null>;
   /** Fails with an `Error` whose message is meant for the user. */
   openFile(path: string): Promise<FileContents>;
-  /** Fails in the same way. The file is then unchanged. */
-  saveFile(path: string, contents: FileContents): Promise<void>;
+  /**
+   * Answers `null` once the file is saved, or the first character that its encoding does not have.
+   * Fails in the same way as opening. If it is not saved, the file is unchanged.
+   */
+  saveFile(path: string, contents: FileContents): Promise<string | null>;
   /** The same answer for every path that leads to the same file. It need not exist. */
   identifyFile(path: string): Promise<string>;
   setTitle(title: string): void;

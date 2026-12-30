@@ -1,10 +1,13 @@
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { afterEach, expect, it } from "vitest";
+import { NEW_FILE_FORMAT } from "./ipc";
 import { createTauriIpc } from "./tauriIpc";
 
 // `src-tauri/tests/transfer_seam.rs` tests the other side against the same bytes.
-const FRAME = '\x0c\0\0\0{"bom":true}\u00c3\u00a9\r\n';
-const HEADER = "%7B%22path%22%3A%22C%3A%2F%C3%A9.txt%22%2C%22bom%22%3Atrue%7D";
+const FRAME_HEADER = '\x22\0\0\0{"encoding":"utf-16le","bom":true}';
+const SAVE_HEADER =
+  "%7B%22path%22%3A%22C%3A%2F%C3%A9.txt%22%2C%22encoding%22%3A%22windows-1252%22" +
+  "%2C%22bom%22%3Afalse%7D";
 const bytes = (text: string) => Uint8Array.from(text, (character) => character.charCodeAt(0));
 
 afterEach(clearMocks);
@@ -19,26 +22,37 @@ function tauriAnswering(answer: (command: string, args: unknown, headers: unknow
 }
 
 it("reads a file from raw bytes", async () => {
-  const ipc = tauriAnswering(() => bytes(FRAME).buffer);
-  expect(await ipc.openFile("C:/\u00e9.txt")).toEqual({ text: "\u00e9\r\n", bom: true });
+  const ipc = tauriAnswering(() => bytes(`${FRAME_HEADER}\u00c3\u00a9\r\n`).buffer);
+  expect(await ipc.openFile("C:/\u00e9.txt")).toEqual({
+    text: "\u00e9\r\n",
+    format: { encoding: "utf-16le", bom: true },
+  });
 });
 
 it("keeps a second byte order mark, which is part of the text", async () => {
-  const ipc = tauriAnswering(() => bytes('\x0c\0\0\0{"bom":true}\u00ef\u00bb\u00bfa').buffer);
+  const ipc = tauriAnswering(() => bytes(`${FRAME_HEADER}\u00ef\u00bb\u00bfa`).buffer);
   expect((await ipc.openFile("a")).text).toBe("\ufeffa");
 });
 
 it("sends a file as raw bytes, with the rest in a header", async () => {
   const sent: unknown[] = [];
-  const ipc = tauriAnswering((...call) => void sent.push(...call));
-  await ipc.saveFile("C:/\u00e9.txt", { text: "\u00e9\r\n", bom: true });
+  const ipc = tauriAnswering((...call) => {
+    sent.push(...call);
+    return "\u00e9";
+  });
+  const misfit = await ipc.saveFile("C:/\u00e9.txt", {
+    text: "\u00e9\r\n",
+    format: { encoding: "windows-1252", bom: false },
+  });
+  expect(misfit).toBe("\u00e9");
   const [command, body, headers] = sent;
   expect(command).toBe("save_file");
   expect([...(body as Uint8Array)]).toEqual([0xc3, 0xa9, 0x0d, 0x0a]);
-  expect(headers).toEqual({ "x-jazzpad-file": HEADER });
+  expect(headers).toEqual({ "x-jazzpad-file": SAVE_HEADER });
 });
 
 it("passes on the reason when the file engine refuses", async () => {
   const ipc = tauriAnswering(() => Promise.reject("The file is read-only."));
-  await expect(ipc.saveFile("a", { text: "", bom: false })).rejects.toThrow("The file is read-only.");
+  const saved = ipc.saveFile("a", { text: "", format: NEW_FILE_FORMAT });
+  await expect(saved).rejects.toThrow("The file is read-only.");
 });
