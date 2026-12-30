@@ -90,8 +90,11 @@ export interface Ipc {
   /** The tabs of last time, as `rememberTabs` got them. */
   lastTabs(): Promise<Tabs>;
   rememberTabs(tabs: Tabs): Promise<void>;
-  /** Stores unsaved text, encoded as UTF-8, for the start after a crash. */
-  storeCopy(copy: RecoveryCopy, text: Uint8Array): Promise<void>;
+  /**
+   * Stores unsaved text for the start after a crash. It is UTF-8 in parts, which are only made one
+   * after the other, so that the user can type on meanwhile.
+   */
+  storeCopy(copy: RecoveryCopy, parts: Iterable<Uint8Array>): Promise<void>;
   /** The copies that no earlier JazzPad discarded, and the paths of damaged ones. */
   lastCopies(): Promise<{ usable: RecoveryCopy[]; damaged: string[] }>;
   loadCopy(id: string): Promise<string>;

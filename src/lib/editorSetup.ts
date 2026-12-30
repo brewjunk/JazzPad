@@ -16,6 +16,7 @@ import {
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { fileIndentation } from "./indentation";
+import { keepColouring } from "./keepColouring";
 import { searching } from "./search";
 
 // The colours are variables from app.css, which has them for light and dark.
@@ -89,6 +90,7 @@ export const editorSetup: Extension = [
   indentOnInput(),
   fileIndentation,
   searching,
+  keepColouring,
   // Not CodeMirror's default shortcuts: the spec leaves them out, and the ones that move or delete
   // whole lines would leave their line endings behind.
   keymap.of([...standardKeymap, ...historyKeymap]),

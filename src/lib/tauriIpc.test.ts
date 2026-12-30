@@ -58,3 +58,19 @@ it("passes on the reason when the file engine refuses", async () => {
   const saved = ipc.saveFile("a", { text: "", format: NEW_FILE_FORMAT }, null);
   await expect(saved).rejects.toThrow("The file is read-only.");
 });
+
+it("sends a recovery copy in parts, and then the rest about it", async () => {
+  const sent: unknown[][] = [];
+  const ipc = tauriAnswering((...call) => void sent.push(call));
+  const copy = { id: "a", path: null, format: NEW_FILE_FORMAT, seen: null };
+  await ipc.storeCopy(copy, [bytes("one"), bytes("four")]);
+  expect(sent).toEqual([
+    ["append_copy", bytes("one"), { "x-jazzpad-copy": '{"id":"a","offset":0}' }],
+    ["append_copy", bytes("four"), { "x-jazzpad-copy": '{"id":"a","offset":3}' }],
+    [
+      "finish_copy",
+      { header: { id: "a", path: null, seen: null, encoding: "utf-8", bom: false, length: 7 } },
+      undefined,
+    ],
+  ]);
+});

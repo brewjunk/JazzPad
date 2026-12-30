@@ -103,8 +103,10 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
       identifyFile: async (path) => links.get(path) ?? path.replaceAll("\\", "/").toLowerCase(),
       lastTabs: async (): Promise<Tabs> => fake.tabs,
       rememberTabs: async (tabs) => void (fake.tabs = tabs),
-      storeCopy: async (copy, text) =>
-        void copies.set(copy.id, { copy, text: new TextDecoder().decode(text) }),
+      storeCopy: async (copy, parts) => {
+        const text = [...parts].map((part) => new TextDecoder().decode(part)).join("");
+        copies.set(copy.id, { copy, text });
+      },
       lastCopies: async () => ({
         usable: [...copies.values()].map(({ copy }) => copy),
         damaged,

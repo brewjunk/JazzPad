@@ -208,37 +208,16 @@ export function textWithLineEndings(version: Version): string {
   return [...piecesOf(version)].join("");
 }
 
-/** The longest that `encodeText` keeps the window waiting, in milliseconds. */
-const SLICE_OF_TIME = 8;
-
-/** The text as UTF-8, made bit by bit, so that the user can type on meanwhile. */
-export async function encodeText(version: Version): Promise<Uint8Array> {
+/** The text as UTF-8, in parts of about 1 MB. */
+export function* encodedParts(version: Version): Generator<Uint8Array> {
   const encoder = new TextEncoder();
-  const parts: Uint8Array[] = [];
-  let length = 0;
   let waiting = "";
-  let started = performance.now();
-  const encode = () => {
-    const part = encoder.encode(waiting);
-    parts.push(part);
-    length += part.length;
-    waiting = "";
-  };
   for (const piece of piecesOf(version)) {
     waiting += piece;
     // The first half of a surrogate pair must wait for the second.
-    if (waiting.length < PIECE || /[\uD800-\uDBFF]$/.test(piece)) continue;
-    encode();
-    if (performance.now() - started < SLICE_OF_TIME) continue;
-    await new Promise((resolve) => setTimeout(resolve));
-    started = performance.now();
+    if (waiting.length < PIECE || /[\uD800-\uDBFF]$/.test(waiting)) continue;
+    yield encoder.encode(waiting);
+    waiting = "";
   }
-  encode();
-  const bytes = new Uint8Array(length);
-  let filled = 0;
-  for (const part of parts) {
-    bytes.set(part, filled);
-    filled += part.length;
-  }
-  return bytes;
+  yield encoder.encode(waiting);
 }

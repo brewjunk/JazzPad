@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+/// The largest file that opens, in megabytes. It comes from the measurements in ticket #11.
+pub const LARGEST_MB: u64 = 100;
+const BYTES_PER_MB: u64 = 1024 * 1024;
+
 /// Characters of the file's name used in a temporary name. Windows allows 255 per name,
 /// and the rest of the temporary name has to fit as well.
 const MAX_TEMP_STEM_CHARS: usize = 100;
@@ -74,16 +78,35 @@ pub fn open_file(path: &Path) -> Result<OpenedFile, FileError> {
     if path.is_dir() {
         return Err("This is a folder, not a file.".into());
     }
+    let too_large = |length: u64| -> FileError {
+        FileError(format!(
+            "This file has {} MB. JazzPad opens files of up to {LARGEST_MB} MB.",
+            length.div_ceil(BYTES_PER_MB)
+        ))
+    };
+    let length = retry_while_locked(|| fs::metadata(path))?.len();
+    if !is_openable(length) {
+        return Err(too_large(length));
+    }
     let (bytes, version) = retry_while_locked(|| read_file(path))?;
+    // It may have grown meanwhile.
+    if !is_openable(bytes.len() as u64) {
+        return Err(too_large(bytes.len() as u64));
+    }
     let (text, format) = decode(bytes)?;
     Ok(OpenedFile { text, format, version })
 }
 
+pub fn is_openable(length: u64) -> bool {
+    length <= LARGEST_MB * BYTES_PER_MB
+}
+
 fn read_file(path: &Path) -> io::Result<(Vec<u8>, Version)> {
-    let mut file = fs::File::open(path)?;
+    let file = fs::File::open(path)?;
     let metadata = file.metadata()?;
     let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
-    file.read_to_end(&mut bytes)?;
+    // One byte more is enough to see that it is too large.
+    (&file).take(LARGEST_MB * BYTES_PER_MB + 1).read_to_end(&mut bytes)?;
     let version = Version::new(&metadata, &bytes);
     Ok((bytes, version))
 }
@@ -122,7 +145,7 @@ pub fn save_file(
     Ok(SaveOutcome::Saved { version })
 }
 
-pub fn replace_file(path: &Path, bytes: &[u8]) -> Result<Version, FileError> {
+fn replace_file(path: &Path, bytes: &[u8]) -> Result<Version, FileError> {
     let target = resolve_target(path)?;
     // Renaming would replace a read-only file, which writing to it never does.
     if fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {

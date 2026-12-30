@@ -1,5 +1,5 @@
 import type { FileVersion, Ipc } from "./ipc";
-import { encodeText, type Version } from "./lineEndings";
+import { encodedParts, type Version } from "./lineEndings";
 import type { OpenFile, Place } from "./openFile.svelte";
 
 /** How long the user must have stopped typing, in milliseconds. */
@@ -79,8 +79,8 @@ export class Recovery {
 
   async #copy(file: OpenFile) {
     const { version, place, onDisk, format, id } = file;
-    const text = await encodeText(version);
-    await this.ipc.storeCopy({ id, path: place?.path ?? null, format, seen: onDisk }, text);
+    const copy = { id, path: place?.path ?? null, format, seen: onDisk };
+    await this.ipc.storeCopy(copy, encodedParts(version));
     this.#copied.set(file, { version, place, onDisk });
   }
 

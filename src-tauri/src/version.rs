@@ -1,5 +1,6 @@
 //! Tells whether a file on disk is still the one that JazzPad last read or wrote.
 
+use crate::files::is_openable;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, Metadata};
 use std::hash::{DefaultHasher, Hasher};
@@ -73,6 +74,14 @@ pub fn check(path: &Path, known: &Version) -> Check {
         Ok(metadata) if metadata.len() == known.length && modified(&metadata) == known.modified => {
             Check::Same { version: known.clone() }
         }
+        // Certainly another file, and too large to read each time it grows.
+        Ok(metadata) if !is_openable(metadata.len()) => Check::Changed {
+            version: Version {
+                modified: modified(&metadata),
+                length: metadata.len(),
+                hash: String::new(),
+            },
+        },
         Ok(_) => check_contents(path, known),
         Err(error) => without_file(&error),
     }

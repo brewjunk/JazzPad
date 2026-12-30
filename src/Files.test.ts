@@ -117,6 +117,18 @@ describe("opening and saving", () => {
     expect(tabs()).toEqual(["Untitled ●", "slow.txt"]);
   });
 
+  it("says so when a file takes long to open, and can close meanwhile", async () => {
+    const app = start();
+    const finishOpening = app.fake.openSlowly("C:/Files/slow.txt", "slow");
+    app.fake.arrive("C:/Files/slow.txt");
+    const status = await screen.findByRole("status", {}, { timeout: 3000 });
+    expect(status).toHaveTextContent("Opening slow.txt…");
+    expect(await app.fake.closeWindow()).toBe(true);
+    finishOpening();
+    await waitFor(() => expect(tabs()).toEqual(["slow.txt"]));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("marks unsaved changes until they are saved or undone", async () => {
     const app = await startWith("a");
     type("b");

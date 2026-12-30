@@ -8,7 +8,7 @@ pub mod version;
 
 use files::{FileError, SaveOutcome};
 use launch::{files_in, WaitingFiles};
-use recovery::Copies;
+use recovery::{Copies, CopyHeader, PartHeader, PART_HEADER};
 use settings::{Remembered, Settings, Tabs, Theme};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -101,14 +101,23 @@ async fn remember_tabs(app: AppHandle, tabs: Tabs) -> Result<(), FileError> {
     run_blocking(move || tabs.save(&folder)).await
 }
 
-/// The body is the copy as `recovery::store` describes it.
+/// The body is a part of the text.
 #[tauri::command]
-async fn store_copy(app: AppHandle, request: Request<'_>) -> Result<(), FileError> {
-    let InvokeBody::Raw(frame) = request.body() else {
-        return Err("The copy did not arrive as raw bytes.".into());
+async fn append_copy(app: AppHandle, request: Request<'_>) -> Result<(), FileError> {
+    let InvokeBody::Raw(text) = request.body() else {
+        return Err("The text did not arrive as raw bytes.".into());
     };
-    let (folder, frame) = (data_folder(&app)?, frame.clone());
-    run_blocking(move || recovery::store(&folder, &frame)).await
+    let header = request.headers().get(PART_HEADER).ok_or("The name of the copy did not arrive.")?;
+    let part: PartHeader =
+        serde_json::from_slice(header.as_bytes()).map_err(|error| FileError(error.to_string()))?;
+    let (folder, text) = (data_folder(&app)?, text.clone());
+    run_blocking(move || recovery::append(&folder, &part, &text)).await
+}
+
+#[tauri::command]
+async fn finish_copy(app: AppHandle, header: CopyHeader) -> Result<(), FileError> {
+    let folder = data_folder(&app)?;
+    run_blocking(move || recovery::finish(&folder, &header)).await
 }
 
 #[tauri::command]
@@ -175,7 +184,8 @@ pub fn run() {
             last_tabs,
             remember_tabs,
             take_waiting_files,
-            store_copy,
+            append_copy,
+            finish_copy,
             last_copies,
             load_copy,
             discard_copies

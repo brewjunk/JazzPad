@@ -1,7 +1,7 @@
 //! The file engine, tested on real files. Expected bytes are written out by hand.
 
 use jazzpad_lib::encoding::{Encoding, Format};
-use jazzpad_lib::files::{identify, open_file, save_file, FileError, SaveOutcome};
+use jazzpad_lib::files::{identify, open_file, save_file, FileError, SaveOutcome, LARGEST_MB};
 use jazzpad_lib::version::{check, Check};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -216,6 +216,18 @@ fn a_version_that_was_not_seen_is_not_replaced() {
     let outcome = save_file(&path, "mine", opened.format, Some(&opened.version)).unwrap();
     assert!(matches!(outcome, SaveOutcome::Saved { .. }));
     assert_eq!(fs::read(&path).unwrap(), b"mine");
+}
+
+#[test]
+fn a_file_above_the_limit_is_refused_without_reading_it() {
+    let (_dir, path) = file_with(b"a");
+    let version = open_file(&path).unwrap().version;
+    fs::File::options().write(true).open(&path).unwrap().set_len(LARGEST_MB * 1024 * 1024 + 1).unwrap();
+    let error = open_file(&path).unwrap_err();
+    let expected = "This file has 101 MB. JazzPad opens files of up to 100 MB.";
+    assert_eq!(error.0, expected);
+    let Check::Changed { version } = check(&path, &version) else { panic!("not changed") };
+    assert_eq!(check(&path, &version), Check::Same { version: version.clone() });
 }
 
 #[test]

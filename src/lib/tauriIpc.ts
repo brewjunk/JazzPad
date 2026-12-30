@@ -15,6 +15,8 @@ import type {
 
 /** The other side of `src-tauri/src/transfer.rs`, which describes how files travel as raw bytes. */
 const FILE_HEADER = "x-jazzpad-file";
+/** For a part of a recovery copy, as `src-tauri/src/recovery.rs` describes it. */
+const PART_HEADER = "x-jazzpad-copy";
 
 export function createTauriIpc(): Ipc {
   const appWindow = getCurrentWindow();
@@ -23,9 +25,10 @@ export function createTauriIpc(): Ipc {
     pickFileToSave: (suggestedPath) => save({ defaultPath: suggestedPath }),
     async openFile(path) {
       const frame = await invoke<ArrayBuffer>("open_file", { path }).catch(asError);
-      const { header, text } = parseFrame(frame);
-      const { version, ...format } = header as FileFormat & { version: FileVersion };
-      return { text, format, version };
+      const textStart = 4 + new DataView(frame).getUint32(0, true);
+      const header = new TextDecoder().decode(new Uint8Array(frame, 4, textStart - 4));
+      const { version, ...format } = JSON.parse(header) as FileFormat & { version: FileVersion };
+      return { text: decodeText(frame, textStart), format, version };
     },
     async saveFile(path, { text, format }, seen) {
       const header = encodeURIComponent(JSON.stringify({ path, ...format, seen }));
@@ -37,10 +40,16 @@ export function createTauriIpc(): Ipc {
     identifyFile: (path) => invoke<string>("identify_file", { path }).catch(asError),
     lastTabs: () => invoke<Tabs>("last_tabs").catch(asError),
     rememberTabs: (tabs) => invoke<void>("remember_tabs", { tabs }).catch(asError),
-    storeCopy: ({ format, ...copy }, text) =>
-      invoke<void>("store_copy", frameOf({ ...copy, ...format, length: text.length }, text)).catch(
-        asError,
-      ),
+    async storeCopy({ format, ...copy }, parts) {
+      let offset = 0;
+      for (const part of parts) {
+        const header = JSON.stringify({ id: copy.id, offset });
+        await invoke<void>("append_copy", part, { headers: { [PART_HEADER]: header } }).catch(asError);
+        offset += part.length;
+      }
+      const header = { ...copy, ...format, length: offset };
+      await invoke<void>("finish_copy", { header }).catch(asError);
+    },
     async lastCopies() {
       type FlatCopy = Omit<RecoveryCopy, "format"> & FileFormat;
       const { usable, damaged } = await invoke<{ usable: FlatCopy[]; damaged: string[] }>(
@@ -57,7 +66,7 @@ export function createTauriIpc(): Ipc {
       };
     },
     async loadCopy(id) {
-      return parseFrame(await invoke<ArrayBuffer>("load_copy", { id }).catch(asError)).text;
+      return decodeText(await invoke<ArrayBuffer>("load_copy", { id }).catch(asError));
     },
     discardCopies: (ids) => invoke<void>("discard_copies", { ids }).catch(asError),
     onFilesArrive(open) {
@@ -80,22 +89,10 @@ export function createTauriIpc(): Ipc {
   };
 }
 
-/** The length of the header (u32, little endian), the header as JSON, and the text. */
-function frameOf(header: object, text: Uint8Array): Uint8Array {
-  const json = new TextEncoder().encode(JSON.stringify(header));
-  const frame = new Uint8Array(4 + json.length + text.length);
-  new DataView(frame.buffer).setUint32(0, json.length, true);
-  frame.set(json, 4);
-  frame.set(text, 4 + json.length);
-  return frame;
-}
-
-function parseFrame(frame: ArrayBuffer): { header: unknown; text: string } {
-  const textStart = 4 + new DataView(frame).getUint32(0, true);
-  const header = new TextDecoder().decode(new Uint8Array(frame, 4, textStart - 4));
+function decodeText(bytes: ArrayBuffer, start = 0): string {
   // The engine took the byte order mark off. Another one is part of the text.
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  return { header: JSON.parse(header), text: decoder.decode(new Uint8Array(frame, textStart)) };
+  return decoder.decode(new Uint8Array(bytes, start));
 }
 
 /** The file engine fails with only a message. */

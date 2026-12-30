@@ -156,6 +156,14 @@
 
 <main class="flex h-full flex-col text-xs" inert={workspace.question !== null}>
   <Titlebar {ipc} {workspace} {commands} />
+  {#if workspace.opening}
+    <p
+      role="status"
+      class="truncate border-b border-zinc-200 bg-zinc-50 px-4 py-2 dark:border-zinc-800 dark:bg-zinc-900"
+    >
+      Opening {workspace.opening}… Windows may still be checking it for viruses.
+    </p>
+  {/if}
   {#if workspace.notice}
     <div
       class="flex items-center justify-between gap-4 border-b border-amber-200 bg-amber-50 px-4 py-2 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200"

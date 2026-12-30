@@ -29,6 +29,9 @@ export type Bar = "line" | "find" | "replace";
 
 const ZOOM_STEPS = [50, 60, 70, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
 
+/** How long opening may take before the user is told, in milliseconds. */
+const SLOW = 1000;
+
 /** The open files, and everything that can happen to them. */
 export class Workspace {
   /** In the order of their tabs. There is always at least one. */
@@ -53,6 +56,8 @@ export class Workspace {
   });
   /** The size of the text, in percent. */
   zoom = $state(100);
+  /** The name of a file that takes long to open. */
+  opening = $state.raw<string | null>(null);
   /** What to reopen next time. */
   readonly tabs: Tabs = $derived.by(() => {
     const saved = this.files.filter(({ place }) => place !== null);
@@ -230,7 +235,12 @@ export class Workspace {
   /** Whether the window may close now. */
   mayClose = async (): Promise<boolean> => {
     // A slow network drive must not hold the window open while the last tabs come back.
-    if (!this.#started && !this.files.some(({ modified }) => modified)) return true;
+    const isAllSaved = !this.files.some(({ modified }) => modified);
+    if (!this.#started && isAllSaved) return true;
+    if (this.opening !== null && isAllSaved) {
+      await Promise.all([this.rememberTabs(), this.recovery.finish()]);
+      return true;
+    }
     await this.#starting;
     const mayClose = (await this.#oneAtATime(() => this.#mayLoseAll())) ?? false;
     if (mayClose) await Promise.all([this.rememberTabs(), this.recovery.finish()]);
@@ -354,6 +364,17 @@ export class Workspace {
     return this.#fileWith(id) ?? new OpenFile({ path, id }, await this.ipc.openFile(path));
   }
 
+  /** Shows that `path` is being opened if it takes long, as when a virus scanner checks it first. */
+  async #telling<T>(path: string, opening: Promise<T>): Promise<T> {
+    const timer = setTimeout(() => (this.opening = fileName(path)), SLOW);
+    try {
+      return await opening;
+    } finally {
+      clearTimeout(timer);
+      this.opening = null;
+    }
+  }
+
   #fileWith(id: string): OpenFile | undefined {
     return this.files.find(({ place }) => place?.id === id);
   }
@@ -363,7 +384,7 @@ export class Workspace {
     const failures: { name: string; reason: string }[] = [];
     for (const path of paths) {
       try {
-        const opened = await this.#read(path);
+        const opened = await this.#telling(path, this.#read(path));
         // Looked at only now, because the user may have typed while the file was being read.
         const { file } = this;
         if (this.files.includes(opened)) this.file = opened;
