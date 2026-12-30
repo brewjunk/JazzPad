@@ -1,3 +1,4 @@
+import type { Comparison } from "./comparison";
 import { type Ipc, NEW_FILE_FORMAT, type Tabs, type Theme } from "./ipc";
 import { OpenFile, type Place } from "./openFile.svelte";
 import { fileName } from "./paths";
@@ -31,8 +32,11 @@ const ZOOM_STEPS = [50, 60, 70, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
 export class Workspace {
   /** In the order of their tabs. There is always at least one. */
   files = $state.raw([new OpenFile(null)]);
-  /** The one on screen. */
-  file = $state.raw(this.files[0]);
+  #file = $state.raw(this.files[0]);
+  /** The tabs in Diff mode, which lies over the editor. */
+  diff = $state.raw<Comparison | null>(null);
+  /** Whether the user is choosing the tabs for it. */
+  isPickingDiff = $state(false);
   question = $state.raw<Question | null>(null);
   /** Something to know that needs no answer. */
   notice = $state.raw<string | null>(null);
@@ -65,6 +69,17 @@ export class Workspace {
   #remembering = Promise.resolve();
 
   constructor(private readonly ipc: Ipc) {}
+
+  /** The one on screen, or below Diff mode. */
+  get file(): OpenFile {
+    return this.#file;
+  }
+
+  /** Whatever brings a file on screen also ends Diff mode. */
+  set file(file: OpenFile) {
+    this.#file = file;
+    this.diff = null;
+  }
 
   /** Brings back the tabs of last time. Files that arrive meanwhile open after them, in front. */
   start = () => {
@@ -120,6 +135,7 @@ export class Workspace {
   close = (file: OpenFile) =>
     this.#oneAtATime(async () => {
       if (!(await this.#mayLose(file))) return;
+      if (this.diff?.left === file || this.diff?.right === file) this.diff = null;
       const index = this.files.indexOf(file);
       const left = this.files.filter((other) => other !== file);
       this.files = left.length > 0 ? left : [this.#untitled(left)];
@@ -144,6 +160,21 @@ export class Workspace {
   closeBar = () => {
     this.bar = null;
     this.file.focus();
+  };
+
+  toggleDiff = () => {
+    if (this.diff) this.leaveDiff();
+    else this.isPickingDiff = !this.isPickingDiff && this.files.length > 1;
+  };
+
+  compare = (left: OpenFile, right: OpenFile) => {
+    this.isPickingDiff = false;
+    this.bar = null;
+    this.diff = { left, right };
+  };
+
+  leaveDiff = () => {
+    this.diff = null;
   };
 
   /** One step larger or smaller. */

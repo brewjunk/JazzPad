@@ -132,7 +132,14 @@ export function lineEndingsOf(state: EditorState): LineEndings {
 }
 
 export function sameLineEndings(a: LineEndings, b: LineEndings): boolean {
-  return a === b || (a.usual === b.usual && RangeSet.eq([a.unusual], [b.unusual]));
+  if (a === b) return true;
+  if (a.usual !== b.usual || a.unusual.size !== b.unusual.size) return false;
+  // Not `RangeSet.eq`: it calls different places the same.
+  const [cursorA, cursorB] = [a.unusual.iter(), b.unusual.iter()];
+  for (; cursorA.value && cursorB.value; cursorA.next(), cursorB.next()) {
+    if (cursorA.from !== cursorB.from || !cursorA.value.eq(cursorB.value)) return false;
+  }
+  return true;
 }
 
 /** Every kind that the text has, the usual one first. */

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { MediaQuery } from "svelte/reactivity";
   import Editor from "./components/Editor.svelte";
+  import DiffView from "./components/DiffView.svelte";
   import FindBar from "./components/FindBar.svelte";
   import GoToLine from "./components/GoToLine.svelte";
   import QuestionDialog from "./components/QuestionDialog.svelte";
@@ -21,7 +22,9 @@
   void workspace.start();
   onFilesArrive(workspace.openArrived);
 
-  let statusBar: StatusBar;
+  let statusBar = $state<StatusBar>();
+  let diffView = $state<DiffView>();
+  const isDiff = $derived(workspace.diff !== null);
 
   /** Windows decides until the user picks a theme. The style sheet follows the same query. */
   const dark = new MediaQuery("prefers-color-scheme: dark");
@@ -35,20 +38,40 @@
     { label: "Close tab", shortcut: "Ctrl+W", run: () => workspace.close(workspace.file) },
     { label: "Next tab", shortcut: "Ctrl+Tab", run: () => workspace.selectNext(1) },
     { label: "Previous tab", shortcut: "Ctrl+Shift+Tab", run: () => workspace.selectNext(-1) },
-    { label: "Find…", shortcut: "Ctrl+F", run: () => workspace.openBar("find") },
-    { label: "Find next", shortcut: "F3", run: () => workspace.findNext(1) },
-    { label: "Find previous", shortcut: "Shift+F3", run: () => workspace.findNext(-1) },
-    { label: "Replace…", shortcut: "Ctrl+H", run: () => workspace.openBar("replace") },
-    { label: "Go to line…", shortcut: "Ctrl+G", run: () => workspace.openBar("line") },
-    { label: "Language…", shortcut: "Ctrl+M", run: () => statusBar.pickLanguage() },
+    { label: "Find…", shortcut: "Ctrl+F", isDisabled: isDiff, run: () => workspace.openBar("find") },
+    { label: "Find next", shortcut: "F3", isDisabled: isDiff, run: () => workspace.findNext(1) },
+    { label: "Find previous", shortcut: "Shift+F3", isDisabled: isDiff, run: () => workspace.findNext(-1) },
+    { label: "Replace…", shortcut: "Ctrl+H", isDisabled: isDiff, run: () => workspace.openBar("replace") },
+    { label: "Go to line…", shortcut: "Ctrl+G", isDisabled: isDiff, run: () => workspace.openBar("line") },
+    { label: "Language…", shortcut: "Ctrl+M", isDisabled: isDiff, run: () => statusBar?.pickLanguage() },
+    {
+      label: isDiff ? "Leave Diff mode" : "Diff…",
+      shortcut: "Ctrl+D",
+      isDisabled: workspace.files.length < 2,
+      run: workspace.toggleDiff,
+    },
+    {
+      label: "Next change",
+      shortcut: "Ctrl+Down",
+      isDisabled: !isDiff,
+      run: () => diffView?.goToChange(1),
+    },
+    {
+      label: "Previous change",
+      shortcut: "Ctrl+Up",
+      isDisabled: !isDiff,
+      run: () => diffView?.goToChange(-1),
+    },
     {
       label: `Switch line endings to ${nameOfLineEnding(workspace.file.otherLineEnding)}`,
       shortcut: "Ctrl+Shift+E",
+      isDisabled: isDiff,
       run: () => workspace.file.switchLineEndings(),
     },
     {
       label: workspace.file.wraps ? "Turn word wrap off" : "Turn word wrap on",
       shortcut: "Alt+Z",
+      isDisabled: isDiff,
       run: () => workspace.file.toggleWrap(),
     },
     {
@@ -72,7 +95,11 @@
 
   function handleKey(event: KeyboardEvent) {
     if (event.key === "Escape" && !event.defaultPrevented && !workspace.question) {
-      if (workspace.bar) workspace.closeBar();
+      if (workspace.isPickingDiff) {
+        workspace.isPickingDiff = false;
+        workspace.file.focus();
+      } else if (workspace.diff) workspace.leaveDiff();
+      else if (workspace.bar) workspace.closeBar();
       return;
     }
     const shortcut = shortcutOf(event);
@@ -81,7 +108,7 @@
     );
     if (!command && !BLOCKED.includes(shortcut)) return;
     event.preventDefault();
-    if (!event.repeat && !workspace.question) command?.run();
+    if (!event.repeat && !workspace.question && !command?.isDisabled) command?.run();
   }
 
   $effect(() => {
@@ -90,7 +117,7 @@
   });
 
   $effect(() => {
-    if (!workspace.question) workspace.file.focus();
+    if (!workspace.question && !workspace.diff) workspace.file.focus();
   });
 
   $effect(() => {
@@ -135,18 +162,31 @@
       workspace.changeZoom(event.deltaY < 0 ? 1 : -1);
     }}
   >
-    <Editor file={workspace.file} zoom={workspace.zoom} />
+    <!-- Stays below Diff mode, so that it is as it was afterwards. -->
+    <div inert={isDiff} class="h-full">
+      <Editor file={workspace.file} zoom={workspace.zoom} />
+    </div>
+    {#if workspace.diff}
+      <DiffView
+        bind:this={diffView}
+        comparison={workspace.diff}
+        zoom={workspace.zoom}
+        onClose={workspace.leaveDiff}
+      />
+    {/if}
     {#if workspace.bar === "line"}
       <GoToLine file={workspace.file} onClose={workspace.closeBar} />
     {:else if workspace.bar}
       <FindBar {workspace} file={workspace.file} />
     {/if}
   </div>
-  <StatusBar
-    bind:this={statusBar}
-    file={workspace.file}
-    onGoToLine={() => workspace.openBar("line")}
-  />
+  {#if !isDiff}
+    <StatusBar
+      bind:this={statusBar}
+      file={workspace.file}
+      onGoToLine={() => workspace.openBar("line")}
+    />
+  {/if}
 </main>
 
 {#if workspace.question}

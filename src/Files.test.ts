@@ -82,6 +82,9 @@ describe("opening and saving", () => {
       "Replace… Ctrl+H",
       "Go to line… Ctrl+G",
       "Language… Ctrl+M",
+      "Diff… Ctrl+D",
+      "Next change Ctrl+Down",
+      "Previous change Ctrl+Up",
       "Switch line endings to LF Ctrl+Shift+E",
       "Turn word wrap off Alt+Z",
       "Zoom in Ctrl++",
@@ -234,6 +237,19 @@ describe("line endings", () => {
     expect(shownText()).toBe(expected);
     await save(app);
     expect(app.fake.text(NOTE)?.replace(/\r\n?/g, "\n")).toBe(expected);
+  });
+
+  it("counts line endings that swapped places as an unsaved change", async () => {
+    const app = await startWith("x\nx\r\nx\n");
+    // The first line goes away, and comes back after the second one.
+    select([1, 1], [2, 1]);
+    await app.user.keyboard("{Delete}");
+    select([2, 1]);
+    type("x\n");
+    expect(shownText()).toBe("x\nx\nx\n");
+    await waitFor(() => expect(app.fake.title).toBe("● note.txt - JazzPad"));
+    await save(app);
+    expect(app.fake.text(NOTE)).toBe("x\r\nx\nx\n");
   });
 
   it("counts a changed line ending as an unsaved change", async () => {

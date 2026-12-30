@@ -9,6 +9,10 @@
   --selection: light-dark(rgb(37 99 235 / 0.2), rgb(96 165 250 / 0.3));
   --match: light-dark(rgb(250 204 21 / 0.4), rgb(250 204 21 / 0.25));
   --selected-match: light-dark(rgb(249 115 22 / 0.5), rgb(249 115 22 / 0.55));
+  --removed: light-dark(rgb(239 68 68 / 0.12), rgb(248 113 113 / 0.14));
+  --removed-word: light-dark(rgb(239 68 68 / 0.32), rgb(248 113 113 / 0.38));
+  --added: light-dark(rgb(34 197 94 / 0.14), rgb(74 222 128 / 0.12));
+  --added-word: light-dark(rgb(34 197 94 / 0.4), rgb(74 222 128 / 0.34));
   --code-keyword: light-dark(#7e22ce, #c084fc);
   --code-string: light-dark(#15803d, #4ade80);
   --code-number: light-dark(#b45309, #fbbf24);

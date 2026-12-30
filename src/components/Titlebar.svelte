@@ -3,6 +3,7 @@
   import type { Command } from "../lib/commands";
   import type { Ipc } from "../lib/ipc";
   import type { Workspace } from "../lib/workspace.svelte";
+  import DiffButton from "./DiffButton.svelte";
   import Menu from "./Menu.svelte";
   import Tabs from "./Tabs.svelte";
 
@@ -28,6 +29,7 @@
 >
   <img src={icon} alt="" draggable="false" class="pointer-events-none mr-1.5 size-6 shrink-0" />
   <Menu {commands} onClosed={() => workspace.file.focus()} />
+  <DiffButton {workspace} />
   <div data-tauri-drag-region class="flex h-full min-w-0 flex-1 items-end justify-center px-3">
     <Tabs
       files={workspace.files}

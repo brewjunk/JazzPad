@@ -5,7 +5,7 @@ import {
   indentOnInput,
   syntaxHighlighting,
 } from "@codemirror/language";
-import type { Extension } from "@codemirror/state";
+import { EditorState, type Extension } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -78,20 +78,43 @@ const theme = EditorView.theme({
   "&.cm-focused .cm-nonmatchingBracket": { color: "var(--code-error)", backgroundColor: "transparent" },
 });
 
+const look: Extension = [lineNumbers(), drawSelection(), syntaxHighlighting(colours), theme];
+
 export const editorSetup: Extension = [
-  lineNumbers(),
+  look,
   highlightActiveLine(),
   highlightActiveLineGutter(),
-  drawSelection(),
   history(),
   bracketMatching(),
   indentOnInput(),
   fileIndentation,
   searching,
-  syntaxHighlighting(colours),
-  theme,
   // Not CodeMirror's default shortcuts: the spec leaves them out, and the ones that move or delete
   // whole lines would leave their line endings behind.
   keymap.of([...standardKeymap, ...historyKeymap]),
   EditorView.contentAttributes.of({ "aria-label": "Text editor" }),
 ];
+
+const diffTheme = EditorView.theme({
+  "&.cm-editor.cm-merge-a .cm-changedLine": { backgroundColor: "var(--removed)" },
+  "&.cm-editor.cm-merge-b .cm-changedLine": { backgroundColor: "var(--added)" },
+  "&.cm-editor.cm-merge-a .cm-changedText": { background: "var(--removed-word)" },
+  "&.cm-editor.cm-merge-b .cm-changedText": { background: "var(--added-word)" },
+  "&.cm-editor.cm-merge-a .cm-changedLineGutter": { background: "var(--code-error)" },
+  "&.cm-editor.cm-merge-b .cm-changedLineGutter": { background: "var(--code-string)" },
+  "&.cm-editor.cm-merge-b": { borderLeft: "1px solid var(--active-line)" },
+});
+
+/** One side of Diff mode. Lines always wrap: the two sides have no scroll bar of their own. */
+export function diffSetup(label: string): Extension {
+  return [
+    look,
+    diffTheme,
+    EditorView.lineWrapping,
+    EditorState.tabSize.of(4),
+    EditorState.readOnly.of(true),
+    EditorView.editable.of(false),
+    // Still to be reached with the keyboard, for scrolling and copying.
+    EditorView.contentAttributes.of({ "aria-label": label, tabindex: "0" }),
+  ];
+}

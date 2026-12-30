@@ -4,6 +4,7 @@ export interface Command {
   shortcut: string;
   /** Other ways to type the shortcut, which the menu does not show. */
   aliases?: string[];
+  isDisabled?: boolean;
   run: () => void;
 }
 
