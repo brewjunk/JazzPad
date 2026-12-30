@@ -29,6 +29,14 @@ An old-school text editor that opens any text or script file, highlights it prop
 
 New files are UTF-8 without a BOM, with CRLF line endings.
 
+## Icons
+
+- **App:** Jazz in a yellow construction hat with a black outline.
+- **Code files:** Jazz with a green CODE badge.
+- **Text files:** Jazz with a purple TXT badge.
+
+The sources are in `icons/`. `python icons/build.py` renders them into `src-tauri/`.
+
 ## What it leaves out
 
 Bold, italics and any other formatting, Markdown preview, AI, plugins, a file tree, a terminal, running scripts, autocomplete, error checking, Git, accounts and telemetry.
@@ -56,6 +64,6 @@ Tauri 2, Rust, Svelte 5, TypeScript, Tailwind 4 and CodeMirror 6: the same as Ja
 
 ## To decide
 
-- **Default app:** proposed: JazzPad appears under "Open with" but does not take over any file type by itself.
+- **Default app:** decided: JazzPad is meant to be the default for `.txt` and code files. Still open: the exact list of extensions, and how the installer gets Windows to accept it.
 - **Reopen the last tabs at start:** proposed: no, start with an empty file.
 - **Linux:** proposed: Windows only for version 1.
