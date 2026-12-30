@@ -1,11 +1,18 @@
 import {
+  findNext,
+  findPrevious,
+  replaceAll,
+  replaceNext,
+  type SearchQuery,
+} from "@codemirror/search";
+import {
   Compartment,
   EditorState,
   type StateEffect,
   type Text,
   type TransactionSpec,
 } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { type Command, EditorView } from "@codemirror/view";
 import { untrack } from "svelte";
 import { editorSetup } from "./editorSetup";
 import { type FileContents, type FileFormat, NEW_FILE_FORMAT } from "./ipc";
@@ -21,6 +28,7 @@ import {
   textWithLineEndings,
 } from "./lineEndings";
 import { fileName } from "./paths";
+import { allMatches, firstMatch, highlightMatches, type Match, useQuery } from "./search";
 
 export interface Version {
   readonly doc: Text;
@@ -70,6 +78,9 @@ export class OpenFile {
     const line = this.#state.doc.lineAt(head);
     return { line: line.number, column: head - line.from + 1 };
   });
+  /** From where to where the user has selected. */
+  readonly selected: Match = $derived(this.#state.selection.main);
+  readonly #doc: Text = $derived(this.#state.doc);
   /** Every kind the file has, the most common one first. */
   readonly lineEndings: LineEnding[] = $derived(kindsOfLineEnding(this.#state));
   /** What `switchLineEndings` gives every line. */
@@ -153,6 +164,61 @@ export class OpenFile {
     });
   }
 
+  /** The selected text, if it is something to search for. */
+  get textToFind(): string | null {
+    const { from, to } = this.selected;
+    const isOneLine = from < to && to <= this.#doc.lineAt(from).to;
+    return isOneLine ? this.#doc.sliceString(from, to) : null;
+  }
+
+  /** `null` if the text is too long to count them. */
+  matchesOf(query: SearchQuery): Match[] | null {
+    // Moving the cursor changes nothing about them.
+    void this.#doc;
+    return allMatches(
+      untrack(() => this.#state),
+      query,
+    );
+  }
+
+  /** Marks every match until this is called with `null`. */
+  showMatches(query: SearchQuery | null) {
+    this.#dispatch({ effects: highlightMatches(query) });
+  }
+
+  /** Selects the match at the cursor or the next one, while the user is still typing the query. */
+  selectMatch(query: SearchQuery) {
+    const match = firstMatch(this.#state, query, this.selected.from);
+    if (!match) return;
+    this.#dispatch({
+      selection: { anchor: match.from, head: match.to },
+      effects: EditorView.scrollIntoView(match.from, { y: "center" }),
+    });
+  }
+
+  findNext(query: SearchQuery) {
+    this.#search(findNext, query);
+  }
+
+  findPrevious(query: SearchQuery) {
+    this.#search(findPrevious, query);
+  }
+
+  /** Replaces the match that is selected, and selects the next one. */
+  replace(query: SearchQuery) {
+    this.#search(replaceNext, query);
+  }
+
+  replaceAll(query: SearchQuery) {
+    this.#search(replaceAll, query);
+  }
+
+  #search(command: Command, query: SearchQuery) {
+    if (!this.#view || !query.valid) return;
+    this.#view.dispatch({ effects: useQuery(query) });
+    command(this.#view);
+  }
+
   /** The letters have another size now. */
   resized() {
     this.#view?.requestMeasure();
@@ -185,7 +251,7 @@ export class OpenFile {
 
   #dispatch(change: TransactionSpec) {
     if (this.#view) this.#view.dispatch(change);
-    else this.#state = this.#state.update(change).state;
+    else this.#state = untrack(() => this.#state).update(change).state;
   }
 
   /** The name decides about everything the user has not. */

@@ -1,6 +1,7 @@
 import { type Ipc, NEW_FILE_FORMAT, type Tabs, type Theme } from "./ipc";
 import { OpenFile, type Place } from "./openFile.svelte";
 import { fileName } from "./paths";
+import { queryOf, type Search } from "./search";
 
 export interface Choice {
   label: string;
@@ -22,7 +23,7 @@ export interface Question {
 const OK: Choice[] = [{ label: "OK", isDefault: true, isCancel: true }];
 
 /** What lies over the top right corner of the editor. */
-export type Bar = "line";
+export type Bar = "line" | "find" | "replace";
 
 const ZOOM_STEPS = [50, 60, 70, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
 
@@ -36,6 +37,15 @@ export class Workspace {
   /** Something to know that needs no answer. */
   notice = $state.raw<string | null>(null);
   bar = $state<Bar | null>(null);
+  /** Goes up each time the user asks for a bar, also for the one that is open. */
+  barOpened = $state(0);
+  search = $state.raw<Search>({
+    text: "",
+    replacement: "",
+    matchCase: false,
+    wholeWord: false,
+    regexp: false,
+  });
   /** The size of the text, in percent. */
   zoom = $state(100);
   /** What to reopen next time. */
@@ -115,6 +125,21 @@ export class Workspace {
       this.files = left.length > 0 ? left : [this.#untitled(left)];
       if (this.file === file) this.file = this.files[Math.min(index, this.files.length - 1)];
     });
+
+  openBar = (bar: Bar) => {
+    const text = bar === "line" ? null : this.file.textToFind;
+    if (text !== null && !this.search.regexp) this.search = { ...this.search, text };
+    this.bar = bar;
+    this.barOpened += 1;
+  };
+
+  /** Works without the find bar too, once there is something to look for. */
+  findNext = (step: 1 | -1) => {
+    const query = queryOf(this.search);
+    if (!query.valid) this.openBar("find");
+    else if (step === 1) this.file.findNext(query);
+    else this.file.findPrevious(query);
+  };
 
   closeBar = () => {
     this.bar = null;

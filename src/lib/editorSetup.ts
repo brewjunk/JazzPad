@@ -16,6 +16,7 @@ import {
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { fileIndentation } from "./indentation";
+import { searching } from "./search";
 
 // The colours are variables from app.css, which has them for light and dark.
 const colours = HighlightStyle.define([
@@ -68,6 +69,8 @@ const theme = EditorView.theme({
   ".cm-cursor": { borderLeftColor: "var(--text)" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground":
     { backgroundColor: "var(--selection)" },
+  ".cm-searchMatch": { backgroundColor: "var(--match)" },
+  ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "var(--selected-match)" },
   "&.cm-focused .cm-matchingBracket": {
     backgroundColor: "var(--selection)",
     outline: "1px solid var(--faint)",
@@ -84,6 +87,7 @@ export const editorSetup: Extension = [
   bracketMatching(),
   indentOnInput(),
   fileIndentation,
+  searching,
   syntaxHighlighting(colours),
   theme,
   // Not CodeMirror's default shortcuts: the spec leaves them out, and the ones that move or delete

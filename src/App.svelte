@@ -1,6 +1,7 @@
 <script lang="ts">
   import { MediaQuery } from "svelte/reactivity";
   import Editor from "./components/Editor.svelte";
+  import FindBar from "./components/FindBar.svelte";
   import GoToLine from "./components/GoToLine.svelte";
   import QuestionDialog from "./components/QuestionDialog.svelte";
   import StatusBar from "./components/StatusBar.svelte";
@@ -34,7 +35,11 @@
     { label: "Close tab", shortcut: "Ctrl+W", run: () => workspace.close(workspace.file) },
     { label: "Next tab", shortcut: "Ctrl+Tab", run: () => workspace.selectNext(1) },
     { label: "Previous tab", shortcut: "Ctrl+Shift+Tab", run: () => workspace.selectNext(-1) },
-    { label: "Go to line…", shortcut: "Ctrl+G", run: () => (workspace.bar = "line") },
+    { label: "Find…", shortcut: "Ctrl+F", run: () => workspace.openBar("find") },
+    { label: "Find next", shortcut: "F3", run: () => workspace.findNext(1) },
+    { label: "Find previous", shortcut: "Shift+F3", run: () => workspace.findNext(-1) },
+    { label: "Replace…", shortcut: "Ctrl+H", run: () => workspace.openBar("replace") },
+    { label: "Go to line…", shortcut: "Ctrl+G", run: () => workspace.openBar("line") },
     { label: "Language…", shortcut: "Ctrl+M", run: () => statusBar.pickLanguage() },
     {
       label: `Switch line endings to ${nameOfLineEnding(workspace.file.otherLineEnding)}`,
@@ -133,12 +138,14 @@
     <Editor file={workspace.file} zoom={workspace.zoom} />
     {#if workspace.bar === "line"}
       <GoToLine file={workspace.file} onClose={workspace.closeBar} />
+    {:else if workspace.bar}
+      <FindBar {workspace} file={workspace.file} />
     {/if}
   </div>
   <StatusBar
     bind:this={statusBar}
     file={workspace.file}
-    onGoToLine={() => (workspace.bar = "line")}
+    onGoToLine={() => workspace.openBar("line")}
   />
 </main>
 
