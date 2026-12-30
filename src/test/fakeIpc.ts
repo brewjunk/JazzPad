@@ -1,4 +1,4 @@
-import { type FileContents, type Ipc, NEW_FILE_FORMAT, type Theme } from "../lib/ipc";
+import { type FileContents, type Ipc, NEW_FILE_FORMAT, type Tabs, type Theme } from "../lib/ipc";
 import { useWindowsTheme } from "./theme";
 
 /** Stands in for the file engine, with a disk in memory. */
@@ -6,6 +6,7 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
   const disk = new Map<string, FileContents>();
   const failures = new Map<string, Error>();
   const slow = new Map<string, Promise<void>>();
+  let arrive = (_paths: string[]) => {};
   let mayClose = async () => true;
   let toOpen: string[] = [];
   const links = new Map<string, string>();
@@ -17,6 +18,10 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     saves: 0,
     text: (path: string) => disk.get(path)?.text,
     format: (path: string) => disk.get(path)?.format,
+    /** What was open last time, and will be next time. */
+    tabs: { paths: [], active: null } as Tabs,
+    /** Files dropped on the window, or given to a second JazzPad. */
+    arrive: (...paths: string[]) => arrive(paths),
     /** The theme to start with next time. */
     rememberedTheme: null as Theme | null,
     minimized: 0,
@@ -63,6 +68,9 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
         return null;
       },
       identifyFile: async (path) => links.get(path) ?? path.replaceAll("\\", "/").toLowerCase(),
+      lastTabs: async (): Promise<Tabs> => fake.tabs,
+      rememberTabs: async (tabs) => void (fake.tabs = tabs),
+      onFilesArrive: (open) => void (arrive = open),
       setTitle: (title) => void (fake.title = title),
       setTheme: async (theme) => {
         useWindowsTheme(theme);

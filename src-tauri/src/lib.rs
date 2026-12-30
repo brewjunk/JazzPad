@@ -1,13 +1,15 @@
 pub mod encoding;
 pub mod files;
+pub mod launch;
 pub mod settings;
 pub mod transfer;
 
 use files::FileError;
-use settings::{Settings, Theme};
-use std::path::PathBuf;
+use launch::{files_in, WaitingFiles};
+use settings::{Remembered, Settings, Tabs, Theme};
+use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager, State};
 use transfer::{opened_frame, SaveHeader, FILE_HEADER};
 
 /// Runs file work away from the UI thread, so that a slow disk never freezes the window.
@@ -66,8 +68,48 @@ fn data_folder(app: &AppHandle) -> Result<PathBuf, FileError> {
         .map_err(|error| FileError(error.to_string()))
 }
 
+#[tauri::command]
+async fn last_tabs(app: AppHandle) -> Result<Tabs, FileError> {
+    let folder = data_folder(&app)?;
+    run_blocking(move || Ok(Tabs::load(&folder))).await
+}
+
+#[tauri::command]
+async fn remember_tabs(app: AppHandle, tabs: Tabs) -> Result<(), FileError> {
+    let folder = data_folder(&app)?;
+    run_blocking(move || tabs.save(&folder)).await
+}
+
+/// The files that arrived since the window last asked.
+#[tauri::command]
+fn take_waiting_files(waiting: State<WaitingFiles>) -> Vec<PathBuf> {
+    waiting.take()
+}
+
+/// Another JazzPad was started. It hands over its files and stops.
+fn receive_launch(app: &AppHandle, files: Vec<PathBuf>) {
+    app.state::<WaitingFiles>().add(files);
+    // The window may still be loading. Then it asks for the files when it is ready.
+    let _ = app.emit("files-waiting", ());
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 pub fn run() {
+    let args: Vec<String> = std::env::args_os()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let waiting = WaitingFiles::default();
+    waiting.add(files_in(&args, &std::env::current_dir().unwrap_or_default()));
+
     tauri::Builder::default()
+        // Must be the first plugin, so that a second JazzPad stops before it does anything.
+        .plugin(tauri_plugin_single_instance::init(|app, args, folder| {
+            receive_launch(app, files_in(&args, Path::new(&folder)));
+        }))
+        .manage(waiting)
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             if let Ok(folder) = data_folder(app.handle()) {
@@ -79,7 +121,10 @@ pub fn run() {
             open_file,
             save_file,
             identify_file,
-            set_theme
+            set_theme,
+            last_tabs,
+            remember_tabs,
+            take_waiting_files
         ])
         .run(tauri::generate_context!())
         .expect("JazzPad could not start");

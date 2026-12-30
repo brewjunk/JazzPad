@@ -1,4 +1,4 @@
-import { type Ipc, NEW_FILE_FORMAT, type Theme } from "./ipc";
+import { type Ipc, NEW_FILE_FORMAT, type Tabs, type Theme } from "./ipc";
 import { OpenFile, type Place } from "./openFile.svelte";
 import { fileName } from "./paths";
 
@@ -28,9 +28,53 @@ export class Workspace {
   /** The one on screen. */
   file = $state.raw(this.files[0]);
   question = $state.raw<Question | null>(null);
+  /** Something to know that needs no answer. */
+  notice = $state.raw<string | null>(null);
+  /** What to reopen next time. */
+  readonly tabs: Tabs = $derived.by(() => {
+    const saved = this.files.filter(({ place }) => place !== null);
+    const active = saved.indexOf(this.file);
+    return {
+      paths: saved.map(({ place }) => (place as Place).path),
+      active: active < 0 ? null : active,
+    };
+  });
   #busy = false;
+  #started = false;
+  #starting: Promise<void> | undefined;
+  /** Files from outside that wait until another command is done. */
+  #arrived: string[] = [];
+  #remembering = Promise.resolve();
 
   constructor(private readonly ipc: Ipc) {}
+
+  /** Brings back the tabs of last time. Files that arrive meanwhile open after them, in front. */
+  start = () => {
+    this.#starting = this.#oneAtATime(async () => {
+      // Without the last tabs JazzPad still works, with an empty document.
+      const tabs = await this.ipc.lastTabs().catch(() => null);
+      if (tabs) await this.#reopen(tabs);
+      this.#started = true;
+      // Some of them may be gone.
+      void this.rememberTabs();
+    });
+  };
+
+  openArrived = (paths: string[]) => {
+    this.#arrived.push(...paths);
+    void this.#openArrived();
+  };
+
+  /** Stores `tabs`, one write after the other. */
+  rememberTabs = (): Promise<void> => {
+    // Before that, the stored tabs are still needed.
+    if (!this.#started) return Promise.resolve();
+    this.#remembering = this.#remembering
+      .then(() => this.ipc.rememberTabs(this.tabs))
+      // Not worth a message: only the next start is a little less convenient.
+      .catch(() => {});
+    return this.#remembering;
+  };
 
   newFile = () => this.#add(this.#untitled());
 
@@ -65,8 +109,14 @@ export class Workspace {
     });
 
   /** Whether the window may close now. */
-  mayClose = async (): Promise<boolean> =>
-    (await this.#oneAtATime(() => this.#mayLoseAll())) ?? false;
+  mayClose = async (): Promise<boolean> => {
+    // A slow network drive must not hold the window open while the last tabs come back.
+    if (!this.#started && !this.files.some(({ modified }) => modified)) return true;
+    await this.#starting;
+    const mayClose = (await this.#oneAtATime(() => this.#mayLoseAll())) ?? false;
+    if (mayClose) await this.rememberTabs();
+    return mayClose;
+  };
 
   setTheme = (theme: Theme) =>
     this.#oneAtATime(async () => {
@@ -85,7 +135,13 @@ export class Workspace {
       return await command();
     } finally {
       this.#busy = false;
+      void this.#openArrived();
     }
+  }
+
+  async #openArrived() {
+    if (this.#busy || this.#arrived.length === 0) return;
+    await this.#oneAtATime(() => this.#open(this.#arrived.splice(0)));
   }
 
   #untitled(besides = this.files): OpenFile {
@@ -101,6 +157,32 @@ export class Workspace {
     this.file = file;
   }
 
+  async #reopen({ paths, active }: Tabs) {
+    const results = await Promise.allSettled(paths.map((path) => this.#read(path)));
+    const reopened: OpenFile[] = [];
+    let shown: OpenFile | undefined;
+    const failures: string[] = [];
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        reopened.push(result.value);
+        if (index === active) shown = result.value;
+      } else failures.push(`${fileName(paths[index])} (${reasonOf(result.reason)})`);
+    });
+    if (reopened.length > 0) {
+      // The user may have started typing already.
+      const typedIn = this.files.filter(({ isBlank }) => !isBlank);
+      this.files = [...reopened, ...typedIn];
+      if (!typedIn.includes(this.file)) this.file = shown ?? reopened[reopened.length - 1];
+    }
+    if (failures.length > 0) this.notice = `Not reopened: ${failures.join(", ")}`;
+  }
+
+  /** The tab of the file if it is open already, or a new one that is not shown yet. */
+  async #read(path: string): Promise<OpenFile> {
+    const id = await this.ipc.identifyFile(path);
+    return this.#fileWith(id) ?? new OpenFile({ path, id }, await this.ipc.openFile(path));
+  }
+
   #fileWith(id: string): OpenFile | undefined {
     return this.files.find(({ place }) => place?.id === id);
   }
@@ -110,16 +192,11 @@ export class Workspace {
     const failures: { name: string; reason: string }[] = [];
     for (const path of paths) {
       try {
-        const id = await this.ipc.identifyFile(path);
-        const already = this.#fileWith(id);
-        if (already) {
-          this.file = already;
-          continue;
-        }
-        const opened = new OpenFile({ path, id }, await this.ipc.openFile(path));
+        const opened = await this.#read(path);
         // Looked at only now, because the user may have typed while the file was being read.
         const { file } = this;
-        if (file.isBlank) {
+        if (this.files.includes(opened)) this.file = opened;
+        else if (file.isBlank) {
           this.files = this.files.map((other) => (other === file ? opened : other));
           this.file = opened;
         } else this.#add(opened);

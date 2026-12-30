@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { FileFormat, Ipc } from "./ipc";
+import type { FileFormat, Ipc, Tabs } from "./ipc";
 
 /** The other side of `src-tauri/src/transfer.rs`, which describes how files travel as raw bytes. */
 const FILE_HEADER = "x-jazzpad-file";
@@ -27,6 +29,16 @@ export function createTauriIpc(): Ipc {
       }).catch(asError);
     },
     identifyFile: (path) => invoke<string>("identify_file", { path }).catch(asError),
+    lastTabs: () => invoke<Tabs>("last_tabs").catch(asError),
+    rememberTabs: (tabs) => invoke<void>("remember_tabs", { tabs }).catch(asError),
+    onFilesArrive(open) {
+      const takeWaiting = async () => open(await invoke<string[]>("take_waiting_files"));
+      // Asks only once it is listening, so that no file can arrive in between.
+      void listen("files-waiting", takeWaiting).then(takeWaiting);
+      void getCurrentWebview().onDragDropEvent(({ payload }) => {
+        if (payload.type === "drop") open(payload.paths);
+      });
+    },
     setTitle: (title) => void appWindow.setTitle(title),
     setTheme: (theme) => invoke<void>("set_theme", { theme }).catch(asError),
     minimizeWindow: () => void appWindow.minimize(),

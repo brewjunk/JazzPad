@@ -485,6 +485,115 @@ describe("tabs", () => {
   });
 });
 
+describe("opening from Windows", () => {
+  const FILES = { "C:/a.txt": "a", "C:/b.txt": "b", "C:/c.txt": "c" };
+
+  /** Starts like after closing with these tabs. `launched` are files from the command line. */
+  function startAgain(
+    paths: string[],
+    active: number | null,
+    { launched = [], prepare }: { launched?: string[]; prepare?: (fake: Fake) => void } = {},
+  ) {
+    const fake = createFakeIpc(FILES);
+    fake.tabs = { paths, active };
+    prepare?.(fake);
+    render(App, { props: { ipc: fake.ipc } });
+    if (launched.length > 0) fake.arrive(...launched);
+    return { fake, user: userEvent.setup() };
+  }
+  type Fake = ReturnType<typeof createFakeIpc>;
+
+  it("opens the files that are dropped on it", async () => {
+    const app = start(FILES);
+    app.fake.arrive("C:/a.txt", "C:/b.txt");
+    await waitFor(() => expect(tabs()).toEqual(["a.txt", "b.txt"]));
+    app.fake.arrive("c:\\A.TXT");
+    await waitFor(() => expect(activeTab()).toBe("a.txt"));
+    expect(tabs()).toHaveLength(2);
+  });
+
+  it("opens files that arrive during a question once it is answered", async () => {
+    const app = start(FILES);
+    type("x");
+    await app.user.keyboard("{Control>}w{/Control}");
+    await question();
+    app.fake.arrive("C:/a.txt");
+    app.fake.arrive("C:/b.txt");
+    await answer(app.user, "Cancel");
+    await waitFor(() => expect(tabs()).toEqual(["Untitled ●", "a.txt", "b.txt"]));
+  });
+
+  it("remembers the tabs that are open, in order, without new files", async () => {
+    const app = start(FILES);
+    app.fake.arrive("C:/b.txt", "C:/a.txt", "C:/c.txt");
+    await waitFor(() => expect(tabs()).toHaveLength(3));
+    await app.user.click(screen.getByRole("tab", { name: "a.txt" }));
+    const paths = ["C:/b.txt", "C:/a.txt", "C:/c.txt"];
+    await waitFor(() => expect(app.fake.tabs).toEqual({ paths, active: 1 }));
+    await app.user.keyboard("{Control>}n{/Control}");
+    await waitFor(() => expect(app.fake.tabs).toEqual({ paths, active: null }));
+
+    app.fake.pickToSave("C:/new.txt");
+    type("new");
+    const closed = app.fake.closeWindow();
+    await answer(app.user, "Save all");
+    expect(await closed).toBe(true);
+    expect(app.fake.tabs).toEqual({ paths: [...paths, "C:/new.txt"], active: 3 });
+  });
+
+  it("reopens the last tabs with the same one in front", async () => {
+    const { fake } = startAgain(["C:/c.txt", "C:/a.txt", "C:/b.txt"], 1);
+    await waitFor(() => expect(tabs()).toEqual(["c.txt", "a.txt", "b.txt"]));
+    expect(shownText()).toBe("a");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(fake.tabs.paths).toHaveLength(3);
+  });
+
+  it("shows the file it was started with in front of the last tabs", async () => {
+    startAgain(["C:/a.txt", "C:/b.txt"], 0, { launched: ["C:/c.txt"] });
+    await waitFor(() => expect(tabs()).toEqual(["a.txt", "b.txt", "c.txt"]));
+    expect(shownText()).toBe("c");
+  });
+
+  it("does not open a last tab twice when started with it", async () => {
+    startAgain(["C:/a.txt", "C:/b.txt"], 1, { launched: ["c:\\a.txt"] });
+    await waitFor(() => expect(activeTab()).toBe("a.txt"));
+    expect(tabs()).toEqual(["a.txt", "b.txt"]);
+  });
+
+  it("skips files that are gone, with a notice that blocks nothing", async () => {
+    const { fake, user } = startAgain(["C:/gone.txt", "C:/a.txt", "C:/old.txt"], 0);
+    await waitFor(() => expect(tabs()).toEqual(["a.txt"]));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Not reopened: gone.txt (The file no longer exists.), old.txt (The file no longer exists.)",
+    );
+    expect(editor()).toHaveFocus();
+    await waitFor(() => expect(fake.tabs).toEqual({ paths: ["C:/a.txt"], active: 0 }));
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("starts with an empty document when no last tab can be opened", async () => {
+    startAgain(["C:/gone.txt"], 0);
+    expect(await screen.findByRole("status")).toBeInTheDocument();
+    expect(tabs()).toEqual(["Untitled"]);
+  });
+
+  it("can close while a slow last tab is loading, and keeps it for next time", async () => {
+    let finish = () => {};
+    const { fake } = startAgain(["C:/slow.txt", "C:/a.txt"], 0, {
+      prepare: (fake) => (finish = fake.openSlowly("C:/slow.txt", "slow")),
+    });
+    expect(await fake.closeWindow()).toBe(true);
+    expect(fake.tabs.paths).toEqual(["C:/slow.txt", "C:/a.txt"]);
+    type("typed early");
+    finish();
+    await waitFor(() => expect(tabs()).toEqual(["slow.txt", "a.txt", "Untitled ●"]));
+    expect(shownText()).toBe("typed early");
+  });
+});
+
 describe("the window", () => {
   it("has its own buttons", async () => {
     const { fake, user } = start();

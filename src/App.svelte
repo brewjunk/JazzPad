@@ -10,10 +10,12 @@
   let { ipc }: { ipc: Ipc } = $props();
   // The connection to Windows stays the same as long as the app runs.
   // svelte-ignore state_referenced_locally
-  const { setTitle, onCloseRequested } = ipc;
+  const { setTitle, onCloseRequested, onFilesArrive } = ipc;
   // svelte-ignore state_referenced_locally
   const workspace = new Workspace(ipc);
   onCloseRequested(workspace.mayClose);
+  void workspace.start();
+  onFilesArrive(workspace.openArrived);
 
   /** Windows decides until the user picks a theme. The style sheet follows the same query. */
   const dark = new MediaQuery("prefers-color-scheme: dark");
@@ -53,6 +55,12 @@
   $effect(() => {
     if (!workspace.question) workspace.file.focus();
   });
+
+  $effect(() => {
+    // Again whenever these change.
+    void workspace.tabs;
+    void workspace.rememberTabs();
+  });
 </script>
 
 <svelte:window
@@ -65,6 +73,23 @@
 
 <main class="flex h-full flex-col text-xs" inert={workspace.question !== null}>
   <Titlebar {ipc} {workspace} {commands} />
+  {#if workspace.notice}
+    <div
+      class="flex items-center justify-between gap-4 border-b border-amber-200 bg-amber-50 px-4 py-2 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200"
+    >
+      <p role="status" class="min-w-0 break-words">{workspace.notice}</p>
+      <button
+        type="button"
+        onclick={() => {
+          workspace.notice = null;
+          workspace.file.focus();
+        }}
+        class="shrink-0 rounded border border-amber-300 bg-white px-2.5 py-1 font-medium hover:bg-amber-100 dark:border-amber-800 dark:bg-zinc-900 dark:hover:bg-amber-950"
+      >
+        Dismiss
+      </button>
+    </div>
+  {/if}
   <Editor file={workspace.file} />
 </main>
 

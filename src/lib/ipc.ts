@@ -15,6 +15,13 @@ export interface FileContents {
   format: FileFormat;
 }
 
+/** The open tabs, without files that were never saved. */
+export interface Tabs {
+  paths: string[];
+  /** Which of the paths was on screen. `null` for a file that was never saved. */
+  active: number | null;
+}
+
 export type Theme = "light" | "dark";
 
 /** Everything the window needs from outside: the file engine, and Windows itself. */
@@ -32,6 +39,11 @@ export interface Ipc {
   saveFile(path: string, contents: FileContents): Promise<string | null>;
   /** The same answer for every path that leads to the same file. It need not exist. */
   identifyFile(path: string): Promise<string>;
+  /** The tabs of last time, as `rememberTabs` got them. */
+  lastTabs(): Promise<Tabs>;
+  rememberTabs(tabs: Tabs): Promise<void>;
+  /** Files dropped on the window, or given to JazzPad by Explorer or the command line. */
+  onFilesArrive(open: (paths: string[]) => void): void;
   setTitle(title: string): void;
   /** Changes what `prefers-color-scheme` says, and remembers it for the next start. */
   setTheme(theme: Theme): Promise<void>;
