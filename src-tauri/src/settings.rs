@@ -21,7 +21,7 @@ pub trait Remembered: Default + Serialize + DeserializeOwned {
     fn save(&self, folder: &Path) -> Result<(), FileError> {
         fs::create_dir_all(folder)?;
         let json = serde_json::to_string_pretty(self).map_err(|error| FileError(error.to_string()))?;
-        save_file(&folder.join(Self::FILE_NAME), &json, Format::default())?;
+        save_file(&folder.join(Self::FILE_NAME), &json, Format::default(), None)?;
         Ok(())
     }
 }

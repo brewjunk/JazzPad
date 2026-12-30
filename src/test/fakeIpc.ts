@@ -1,4 +1,11 @@
-import { type FileContents, type Ipc, NEW_FILE_FORMAT, type Tabs, type Theme } from "../lib/ipc";
+import {
+  type FileContents,
+  type FileVersion,
+  type Ipc,
+  NEW_FILE_FORMAT,
+  type Tabs,
+  type Theme,
+} from "../lib/ipc";
 import { useWindowsTheme } from "./theme";
 
 /** Stands in for the file engine, with a disk in memory. */
@@ -11,6 +18,11 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
   let toOpen: string[] = [];
   const links = new Map<string, string>();
   let toSave: string | null = null;
+  const versionOf = ({ text, format }: FileContents): FileVersion => ({
+    modified: "",
+    length: text.length,
+    hash: JSON.stringify([text, format]),
+  });
   const fake = {
     title: "",
     /** The paths suggested each time the user was asked where to save. */
@@ -32,6 +44,9 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     pickToSave: (path: string | null) => void (toSave = path),
     fail: (path: string, message: string) => void failures.set(path, new Error(message)),
     work: (path: string) => void failures.delete(path),
+    /** What another program does. JazzPad notices when its window gets the focus. */
+    change: (path: string, text: string, format = NEW_FILE_FORMAT) => void disk.set(path, { text, format }),
+    remove: (path: string) => void disk.delete(path),
     /** Opening this file takes until the returned function is called. */
     openSlowly: (path: string, text: string) => {
       disk.set(path, { text, format: NEW_FILE_FORMAT });
@@ -55,18 +70,29 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
         if (failure) throw failure;
         const contents = disk.get(path);
         if (!contents) throw new Error("The file no longer exists.");
-        return { ...contents };
+        return { ...contents, version: versionOf(contents) };
       },
-      saveFile: async (path, contents) => {
+      saveFile: async (path, contents, seen) => {
         const failure = failures.get(path);
         if (failure) throw failure;
         // Near enough to Windows-1252 for a test.
         const misfit = /[^\0-\xff]/u.exec(contents.text);
-        if (contents.format.encoding === "windows-1252" && misfit) return misfit[0];
+        if (contents.format.encoding === "windows-1252" && misfit) {
+          return { state: "misfit", character: misfit[0] };
+        }
+        const now = disk.get(path);
+        if (seen && now && versionOf(now).hash !== seen.hash) return { state: "changed" };
         fake.saves += 1;
         disk.set(path, { ...contents });
-        return null;
+        return { state: "saved", version: versionOf(contents) };
       },
+      checkFiles: async (files) =>
+        files.map(({ path, version }) => {
+          const now = disk.get(path);
+          if (!now) return { state: "missing" };
+          const state = versionOf(now).hash === version.hash ? "same" : "changed";
+          return { state, version: versionOf(now) };
+        }),
       identifyFile: async (path) => links.get(path) ?? path.replaceAll("\\", "/").toLowerCase(),
       lastTabs: async (): Promise<Tabs> => fake.tabs,
       rememberTabs: async (tabs) => void (fake.tabs = tabs),

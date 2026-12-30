@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { FileFormat, Ipc, Tabs } from "./ipc";
+import type { FileCheck, FileFormat, FileVersion, Ipc, SaveOutcome, Tabs } from "./ipc";
 
 /** The other side of `src-tauri/src/transfer.rs`, which describes how files travel as raw bytes. */
 const FILE_HEADER = "x-jazzpad-file";
@@ -19,15 +19,16 @@ export function createTauriIpc(): Ipc {
       const header = new TextDecoder().decode(new Uint8Array(frame, 4, textStart - 4));
       // The engine took the byte order mark off. Another one is part of the text.
       const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-      const format = JSON.parse(header) as FileFormat;
-      return { text: decoder.decode(new Uint8Array(frame, textStart)), format };
+      const { version, ...format } = JSON.parse(header) as FileFormat & { version: FileVersion };
+      return { text: decoder.decode(new Uint8Array(frame, textStart)), format, version };
     },
-    async saveFile(path, { text, format }) {
-      const header = encodeURIComponent(JSON.stringify({ path, ...format }));
-      return invoke<string | null>("save_file", new TextEncoder().encode(text), {
+    async saveFile(path, { text, format }, seen) {
+      const header = encodeURIComponent(JSON.stringify({ path, ...format, seen }));
+      return invoke<SaveOutcome>("save_file", new TextEncoder().encode(text), {
         headers: { [FILE_HEADER]: header },
       }).catch(asError);
     },
+    checkFiles: (files) => invoke<FileCheck[]>("check_files", { files }).catch(asError),
     identifyFile: (path) => invoke<string>("identify_file", { path }).catch(asError),
     lastTabs: () => invoke<Tabs>("last_tabs").catch(asError),
     rememberTabs: (tabs) => invoke<void>("remember_tabs", { tabs }).catch(asError),

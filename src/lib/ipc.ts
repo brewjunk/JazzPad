@@ -27,6 +27,31 @@ export interface FileContents {
   format: FileFormat;
 }
 
+/** What a file on disk held at some moment. Only the file engine looks inside. */
+export interface FileVersion {
+  modified: string;
+  length: number;
+  hash: string;
+}
+
+export interface OpenedFile extends FileContents {
+  version: FileVersion;
+}
+
+/** Only `saved` has changed the file. */
+export type SaveOutcome =
+  | { state: "saved"; version: FileVersion }
+  /** The first character that the encoding does not have. */
+  | { state: "misfit"; character: string }
+  /** The file on disk is not the one that was seen last. */
+  | { state: "changed" };
+
+/** What became of a file since a version of it was seen. */
+export type FileCheck =
+  | { state: "same" | "changed"; version: FileVersion }
+  /** `unknown` for example while another program has it open. */
+  | { state: "missing" | "unknown" };
+
 /** The open tabs, without files that were never saved. */
 export interface Tabs {
   paths: string[];
@@ -43,12 +68,13 @@ export interface Ipc {
   /** The path the user picked, or `null` if they cancelled. */
   pickFileToSave(suggestedPath: string): Promise<string | null>;
   /** Fails with an `Error` whose message is meant for the user. */
-  openFile(path: string): Promise<FileContents>;
+  openFile(path: string): Promise<OpenedFile>;
   /**
-   * Answers `null` once the file is saved, or the first character that its encoding does not have.
-   * Fails in the same way as opening. If it is not saved, the file is unchanged.
+   * Fails in the same way as opening. With `seen`, only that version of the file is replaced.
    */
-  saveFile(path: string, contents: FileContents): Promise<string | null>;
+  saveFile(path: string, contents: FileContents, seen: FileVersion | null): Promise<SaveOutcome>;
+  /** One answer for each file, in the same order. */
+  checkFiles(files: { path: string; version: FileVersion }[]): Promise<FileCheck[]>;
   /** The same answer for every path that leads to the same file. It need not exist. */
   identifyFile(path: string): Promise<string>;
   /** The tabs of last time, as `rememberTabs` got them. */

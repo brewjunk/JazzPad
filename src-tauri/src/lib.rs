@@ -3,14 +3,17 @@ pub mod files;
 pub mod launch;
 pub mod settings;
 pub mod transfer;
+pub mod version;
 
-use files::FileError;
+use files::{FileError, SaveOutcome};
 use launch::{files_in, WaitingFiles};
 use settings::{Remembered, Settings, Tabs, Theme};
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State};
 use transfer::{opened_frame, SaveHeader, FILE_HEADER};
+use version::{Check, Version};
 
 /// Runs file work away from the UI thread, so that a slow disk never freezes the window.
 async fn run_blocking<T: Send + 'static>(
@@ -28,7 +31,7 @@ async fn open_file(path: PathBuf) -> Result<Response, FileError> {
 }
 
 #[tauri::command]
-async fn save_file(request: Request<'_>) -> Result<Option<char>, FileError> {
+async fn save_file(request: Request<'_>) -> Result<SaveOutcome, FileError> {
     let InvokeBody::Raw(text) = request.body() else {
         return Err("The text did not arrive as raw bytes.".into());
     };
@@ -37,8 +40,24 @@ async fn save_file(request: Request<'_>) -> Result<Option<char>, FileError> {
         .headers()
         .get(FILE_HEADER)
         .ok_or("The file name did not arrive.")?;
-    let SaveHeader { path, format } = SaveHeader::parse(header.as_bytes())?;
-    run_blocking(move || files::save_file(&path, &text, format)).await
+    let SaveHeader { path, format, seen } = SaveHeader::parse(header.as_bytes())?;
+    run_blocking(move || files::save_file(&path, &text, format, seen.as_ref())).await
+}
+
+/// A file as the window last saw it.
+#[derive(Deserialize)]
+struct SeenFile {
+    path: PathBuf,
+    version: Version,
+}
+
+/// One answer for each file, in the same order.
+#[tauri::command]
+async fn check_files(files: Vec<SeenFile>) -> Result<Vec<Check>, FileError> {
+    run_blocking(move || {
+        Ok(files.iter().map(|file| version::check(&file.path, &file.version)).collect())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -120,6 +139,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_file,
             save_file,
+            check_files,
             identify_file,
             set_theme,
             last_tabs,

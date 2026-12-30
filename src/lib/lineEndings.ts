@@ -1,4 +1,4 @@
-import { invertedEffects } from "@codemirror/commands";
+import { invertedEffects, isolateHistory } from "@codemirror/commands";
 import {
   type ChangeSet,
   type EditorState,
@@ -10,6 +10,7 @@ import {
   StateField,
   type TransactionSpec,
 } from "@codemirror/state";
+import { changeBetween } from "./textChange";
 
 /**
  * CodeMirror ends every line with "\n". This keeps the real line endings beside the text, so that
@@ -158,6 +159,15 @@ export function kindsOfLineEnding(state: EditorState): LineEnding[] {
 /** Gives every line, and every new one, this ending. */
 export function switchLineEndings(ending: LineEnding): TransactionSpec {
   return { effects: setLineEndings.of({ usual: ending, unusual: RangeSet.empty }) };
+}
+
+/** Turns the whole text into `text`, which has its own line endings, as one step to undo. */
+export function replaceText(state: EditorState, text: string): TransactionSpec {
+  return {
+    changes: changeBetween(state.doc, state.toText(text)),
+    effects: setLineEndings.of(readLineEndings(text)),
+    annotations: isolateHistory.of("full"),
+  };
 }
 
 export function textWithLineEndings(state: EditorState): string {

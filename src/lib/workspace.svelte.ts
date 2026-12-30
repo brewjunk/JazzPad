@@ -1,5 +1,5 @@
 import type { Comparison } from "./comparison";
-import { type Ipc, NEW_FILE_FORMAT, type Tabs, type Theme } from "./ipc";
+import { type FileCheck, type Ipc, NEW_FILE_FORMAT, type Tabs, type Theme } from "./ipc";
 import { OpenFile, type Place } from "./openFile.svelte";
 import { fileName } from "./paths";
 import { queryOf, type Search } from "./search";
@@ -62,6 +62,7 @@ export class Workspace {
     };
   });
   #busy = false;
+  #checking = false;
   #started = false;
   #starting: Promise<void> | undefined;
   /** Files from outside that wait until another command is done. */
@@ -186,6 +187,38 @@ export class Workspace {
     this.zoom = 100;
   };
 
+  /** Looks for changes by other programs. */
+  checkFiles = async () => {
+    if (this.#checking || this.#busy || !this.#started) return;
+    this.#checking = true;
+    try {
+      const seen = this.files.flatMap((file) =>
+        file.place && file.onDisk ? [{ file, path: file.place.path, version: file.onDisk }] : [],
+      );
+      if (seen.length === 0) return;
+      const checks = await this.ipc.checkFiles(seen.map(({ path, version }) => ({ path, version })));
+      const news = seen.flatMap(({ file, version }, index) => {
+        const check = checks[index];
+        // It may have been saved or closed meanwhile.
+        if (file.onDisk !== version || !this.files.includes(file)) return [];
+        if (check.state !== "same") return [{ file, version, check }];
+        file.onDisk = check.version;
+        file.isMissing = false;
+        return [];
+      });
+      if (news.length === 0) return;
+      await this.#oneAtATime(async () => {
+        for (const { file, version, check } of news) {
+          if (file.onDisk === version && this.files.includes(file)) await this.#follow(file, check);
+        }
+      });
+    } catch {
+      // The next check may work.
+    } finally {
+      this.#checking = false;
+    }
+  };
+
   /** Whether the window may close now. */
   mayClose = async (): Promise<boolean> => {
     // A slow network drive must not hold the window open while the last tabs come back.
@@ -252,7 +285,7 @@ export class Workspace {
       this.files = [...reopened, ...typedIn];
       if (!typedIn.includes(this.file)) this.file = shown ?? reopened[reopened.length - 1];
     }
-    if (failures.length > 0) this.notice = `Not reopened: ${failures.join(", ")}`;
+    if (failures.length > 0) this.#tell(`Not reopened: ${failures.join(", ")}`);
   }
 
   /** The tab of the file if it is open already, or a new one that is not shown yet. */
@@ -289,6 +322,45 @@ export class Workspace {
       const items = failures.map(({ name, reason }) => `${name}: ${reason}`);
       await this.#ask(`Could not open ${failures.length} files`, "", OK, items);
     }
+  }
+
+  /** Does what a change by another program asks for. */
+  async #follow(file: OpenFile, check: FileCheck) {
+    if (check.state === "missing" && !file.isMissing) {
+      file.isMissing = true;
+      this.#tell(`${file.name} was deleted or moved by another program. Its text is still here.`);
+    }
+    if (check.state !== "changed") return;
+    if (file.hasEdits) {
+      // Any other tab asks once it is on screen. Saving it asks in any case.
+      if (!this.#isOnScreen(file)) return;
+      const answer = await this.#ask(
+        `Load the new version of ${file.name}?`,
+        "Another program has changed this file, and you have unsaved changes. Loading the new version replaces your text.",
+        [{ label: "Load new version" }, { label: "Keep mine", isCancel: true }],
+      );
+      if (answer === "Keep mine") {
+        file.keep(check.version);
+        return;
+      }
+    }
+    try {
+      if (file.place) file.reload(await this.ipc.openFile(file.place.path));
+    } catch (error) {
+      file.keep(check.version);
+      this.#tell(
+        `${file.name} was changed by another program and cannot be loaded again: ${reasonOf(error)} The tab keeps the text from before.`,
+      );
+    }
+  }
+
+  #isOnScreen(file: OpenFile): boolean {
+    return this.diff ? this.diff.left === file || this.diff.right === file : this.file === file;
+  }
+
+  /** Adds to a notice that the user has not dismissed yet. */
+  #tell(notice: string) {
+    this.notice = this.notice === null ? notice : `${this.notice} ${notice}`;
   }
 
   async #mayLose(file: OpenFile): Promise<boolean> {
@@ -334,6 +406,7 @@ export class Workspace {
   /** Saves to `place`, or asks for one if it is `null`. Answers whether the file was saved. */
   async #save(file: OpenFile, place: Place | null): Promise<boolean> {
     let { format } = file;
+    let mayOverwrite = false;
     for (;;) {
       let title = `Could not save ${file.name}`;
       try {
@@ -348,15 +421,27 @@ export class Workspace {
           }
         }
         const { version, contents } = file;
-        const misfit = await this.ipc.saveFile(place.path, { ...contents, format });
-        if (misfit === null) {
-          file.markSaved(place, version, format);
+        // Another file was picked in a dialog, which asks before replacing one.
+        const seen = place === file.place && !mayOverwrite ? file.onDisk : null;
+        const outcome = await this.ipc.saveFile(place.path, { ...contents, format }, seen);
+        if (outcome.state === "saved") {
+          file.markSaved(place, version, format, outcome.version);
           return true;
+        }
+        if (outcome.state === "changed") {
+          const answer = await this.#ask(
+            `Replace the new version of ${file.name}?`,
+            "Another program has changed this file since you opened or saved it. Saving now replaces those changes.",
+            [{ label: "Replace" }, { label: "Cancel", isCancel: true }],
+          );
+          if (answer === "Cancel") return false;
+          mayOverwrite = true;
+          continue;
         }
         // Only Windows-1252 lacks characters.
         const answer = await this.#ask(
           `Convert ${file.name} to UTF-8?`,
-          `Its encoding, Windows-1252, does not have the character “${misfit}”. UTF-8 has them all, but some older programs cannot read it.`,
+          `Its encoding, Windows-1252, does not have the character “${outcome.character}”. UTF-8 has them all, but some older programs cannot read it.`,
           [
             { label: "Cancel", isCancel: true },
             { label: "Convert and save", isDefault: true },

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import Editor from "./components/Editor.svelte";
   import DiffView from "./components/DiffView.svelte";
@@ -121,6 +122,18 @@
   });
 
   $effect(() => {
+    // A tab that comes on screen may have something to ask.
+    void workspace.file;
+    void workspace.diff;
+    void untrack(workspace.checkFiles);
+  });
+
+  $effect(() => {
+    const timer = setInterval(workspace.checkFiles, 2000);
+    return () => clearInterval(timer);
+  });
+
+  $effect(() => {
     // Again whenever these change.
     void workspace.tabs;
     void workspace.rememberTabs();
@@ -129,6 +142,7 @@
 
 <svelte:window
   onkeydown={handleKey}
+  onfocus={workspace.checkFiles}
   oncontextmenu={(event) => {
     // Outside the text, the menu of the web view only offers to reload the page.
     if (!(event.target as Element).closest(".cm-content")) event.preventDefault();

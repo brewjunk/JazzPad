@@ -2,10 +2,11 @@
   import type { Question } from "../lib/workspace.svelte";
 
   let { question }: { question: Question } = $props();
-  let buttons: HTMLDivElement;
+  let dialog: HTMLDivElement;
 
   $effect(() => {
-    buttons.querySelector<HTMLElement>("[data-default]")?.focus();
+    // Without a default, a key that was meant for the text decides nothing.
+    (dialog.querySelector<HTMLElement>("[data-default=true]") ?? dialog).focus();
   });
 
   function cancel(event: KeyboardEvent) {
@@ -20,11 +21,13 @@
 
 <div class="absolute inset-0 z-50 flex items-start justify-center bg-black/35 p-4 pt-14">
   <div
+    bind:this={dialog}
     role="alertdialog"
+    tabindex="-1"
     aria-modal="true"
     aria-labelledby="question-title"
     aria-describedby="question-text"
-    class="w-full max-w-md overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
+    class="w-full max-w-md overflow-hidden outline-none rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
   >
     <div class="px-5 py-4">
       <h2 id="question-title" class="text-sm font-semibold break-words">{question.title}</h2>
@@ -40,7 +43,6 @@
       </div>
     </div>
     <div
-      bind:this={buttons}
       class="flex justify-end gap-2 border-t border-zinc-200 px-5 py-3 text-xs dark:border-zinc-800"
     >
       {#each question.choices as { label, isDefault } (label)}

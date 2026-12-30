@@ -1,9 +1,10 @@
 //! The file engine, tested on real files. Expected bytes are written out by hand.
 
 use jazzpad_lib::encoding::{Encoding, Format};
-use jazzpad_lib::files::{identify, open_file, save_file};
+use jazzpad_lib::files::{identify, open_file, save_file, FileError, SaveOutcome};
+use jazzpad_lib::version::{check, Check};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 fn file_with(bytes: &[u8]) -> (TempDir, PathBuf) {
@@ -11,6 +12,15 @@ fn file_with(bytes: &[u8]) -> (TempDir, PathBuf) {
     let path = dir.path().join("note.txt");
     fs::write(&path, bytes).unwrap();
     (dir, path)
+}
+
+/// Saves whatever is on disk now, and answers with the character that does not fit.
+fn save(path: &Path, text: &str, format: Format) -> Result<Option<char>, FileError> {
+    match save_file(path, text, format, None)? {
+        SaveOutcome::Saved { .. } => Ok(None),
+        SaveOutcome::Misfit { character } => Ok(Some(character)),
+        SaveOutcome::Changed => panic!("nobody asked"),
+    }
 }
 
 fn names_in(dir: &TempDir) -> Vec<String> {
@@ -55,7 +65,7 @@ fn an_unedited_file_is_saved_with_the_same_bytes() {
     for bytes in samples {
         let (_dir, path) = file_with(bytes);
         let opened = open_file(&path).unwrap();
-        assert_eq!(save_file(&path, &opened.text, opened.format).unwrap(), None);
+        assert_eq!(save(&path, &opened.text, opened.format).unwrap(), None);
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 }
@@ -88,7 +98,7 @@ fn every_encoding_opens_with_the_right_text_and_is_kept_after_an_edit() {
         assert_eq!(opened.text, text);
         assert_eq!(opened.format, Format { encoding, bom });
         let euro = format!("{text}\u{20AC}");
-        assert_eq!(save_file(&path, &euro, opened.format).unwrap(), None);
+        assert_eq!(save(&path, &euro, opened.format).unwrap(), None);
         assert_eq!(fs::read(&path).unwrap(), edited, "{encoding:?}, {bom}");
     }
 }
@@ -99,7 +109,7 @@ fn a_character_that_does_not_fit_is_reported_and_the_file_left_alone() {
     let format = open_file(&path).unwrap().format;
     // The last one is what the byte 0x80 would be if it were not the euro sign.
     for (text, misfit) in [("a\u{2192}\u{1f408}", '\u{2192}'), ("\u{80}", '\u{80}')] {
-        assert_eq!(save_file(&path, text, format).unwrap(), Some(misfit));
+        assert_eq!(save(&path, text, format).unwrap(), Some(misfit));
         assert_eq!(fs::read(&path).unwrap(), b"caf\xE9");
     }
     assert_eq!(names_in(&dir), ["note.txt"]);
@@ -162,10 +172,57 @@ fn a_missing_file_and_a_folder_are_refused_with_a_reason() {
 }
 
 #[test]
+fn only_changes_by_other_programs_count_as_changes() {
+    let (_dir, path) = file_with(b"one");
+    let opened = open_file(&path).unwrap();
+    assert_eq!(check(&path, &opened.version), Check::Same { version: opened.version.clone() });
+
+    let saved = save_file(&path, "two", opened.format, Some(&opened.version)).unwrap();
+    let SaveOutcome::Saved { version } = saved else { panic!("not saved") };
+    // Exactly the same, so the file did not even have to be read.
+    assert_eq!(check(&path, &version), Check::Same { version: version.clone() });
+
+    // The same contents again are no change, though the time is another.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    fs::write(&path, "two").unwrap();
+    let Check::Same { version: newer } = check(&path, &version) else { panic!("changed") };
+    assert_ne!(newer, version);
+
+    // Of the same length, so the contents decide.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    fs::write(&path, "owt").unwrap();
+    let Check::Changed { version: other } = check(&path, &newer) else { panic!("not changed") };
+    assert_eq!(check(&path, &other), Check::Same { version: other.clone() });
+
+    fs::remove_file(&path).unwrap();
+    assert_eq!(check(&path, &other), Check::Missing);
+}
+
+#[test]
+fn a_version_that_was_not_seen_is_not_replaced() {
+    let (dir, path) = file_with(b"one");
+    let opened = open_file(&path).unwrap();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    fs::write(&path, "two").unwrap();
+    // Even if the time and length say that nothing happened.
+    fs::File::options().write(true).open(&path).unwrap().set_modified(modified).unwrap();
+    let outcome = save_file(&path, "mine", opened.format, Some(&opened.version)).unwrap();
+    assert_eq!(outcome, SaveOutcome::Changed);
+    assert_eq!(fs::read(&path).unwrap(), b"two");
+    assert_eq!(names_in(&dir), ["note.txt"]);
+
+    // A file that is gone hides nothing.
+    fs::remove_file(&path).unwrap();
+    let outcome = save_file(&path, "mine", opened.format, Some(&opened.version)).unwrap();
+    assert!(matches!(outcome, SaveOutcome::Saved { .. }));
+    assert_eq!(fs::read(&path).unwrap(), b"mine");
+}
+
+#[test]
 fn a_new_file_is_created_and_leaves_nothing_else_behind() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("new.py");
-    save_file(&path, "print(1)\r\n", Format::default()).unwrap();
+    save(&path, "print(1)\r\n", Format::default()).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"print(1)\r\n");
     assert_eq!(names_in(&dir), ["new.py"]);
 }
@@ -176,7 +233,7 @@ fn a_read_only_file_opens_but_is_not_replaced() {
     set_readonly(&path, true);
     assert_eq!(open_file(&path).unwrap().text, "original");
 
-    let error = save_file(&path, "changed", Format::default()).unwrap_err();
+    let error = save(&path, "changed", Format::default()).unwrap_err();
 
     assert!(error.0.contains("read-only"), "{}", error.0);
     assert_eq!(fs::read(&path).unwrap(), b"original");
@@ -188,7 +245,7 @@ fn a_read_only_file_opens_but_is_not_replaced() {
 fn saving_into_a_missing_folder_fails_without_creating_it() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("gone");
-    let error = save_file(&folder.join("a.txt"), "text", Format::default()).unwrap_err();
+    let error = save(&folder.join("a.txt"), "text", Format::default()).unwrap_err();
     assert!(error.0.contains("folder"), "{}", error.0);
     assert!(!folder.exists());
 }
@@ -198,7 +255,7 @@ fn a_file_that_does_not_exist_yet_is_recognised_once_it_does() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("new.txt");
     let before = identify(&path);
-    save_file(&path, "", Format::default()).unwrap();
+    save(&path, "", Format::default()).unwrap();
     assert_eq!(identify(&path), before);
     assert_ne!(identify(&dir.path().join("other.txt")), before);
 }
@@ -220,7 +277,7 @@ mod windows {
             thread::sleep(Duration::from_millis(100));
             drop(lock);
         });
-        save_file(&path, "changed", Format::default()).unwrap();
+        save(&path, "changed", Format::default()).unwrap();
         other_program.join().unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"changed");
     }
@@ -229,7 +286,7 @@ mod windows {
     fn a_lasting_lock_fails_and_leaves_the_original_whole() {
         let (dir, path) = file_with(b"original");
         let lock = OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
-        let error = save_file(&path, "changed", Format::default()).unwrap_err();
+        let error = save(&path, "changed", Format::default()).unwrap_err();
         assert!(error.0.contains("another program"), "{}", error.0);
         drop(lock);
         assert_eq!(fs::read(&path).unwrap(), b"original");
@@ -253,7 +310,7 @@ mod windows {
         let permissions_before = permissions();
         let created = fs::metadata(&path).unwrap().creation_time();
 
-        save_file(&path, "changed", Format::default()).unwrap();
+        save(&path, "changed", Format::default()).unwrap();
 
         assert_eq!(fs::read(&path).unwrap(), b"changed");
         assert_eq!(fs::read(&stream).unwrap(), b"from elsewhere");
@@ -303,7 +360,7 @@ mod windows {
             return;
         }
         assert_eq!(identify(&link), identify(&target));
-        save_file(&link, "changed", Format::default()).unwrap();
+        save(&link, "changed", Format::default()).unwrap();
         assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(fs::read(&target).unwrap(), b"changed");
     }

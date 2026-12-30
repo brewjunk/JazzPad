@@ -1,9 +1,10 @@
 //! The file engine: the only part of JazzPad that reads and writes the user's files.
 
 use crate::encoding::{decode, encode, Format};
+use crate::version::{check_contents, Check, Version};
 use serde::Serialize;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -30,6 +31,18 @@ pub struct OpenedFile {
     /// Without the byte order mark.
     pub text: String,
     pub format: Format,
+    pub version: Version,
+}
+
+/// How saving went. Only `Saved` has changed the file.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum SaveOutcome {
+    Saved { version: Version },
+    /// The first character that the encoding does not have.
+    Misfit { character: char },
+    /// The file on disk is not the one that was seen last.
+    Changed,
 }
 
 impl From<&str> for FileError {
@@ -61,8 +74,18 @@ pub fn open_file(path: &Path) -> Result<OpenedFile, FileError> {
     if path.is_dir() {
         return Err("This is a folder, not a file.".into());
     }
-    let (text, format) = decode(retry_while_locked(|| fs::read(path))?)?;
-    Ok(OpenedFile { text, format })
+    let (bytes, version) = retry_while_locked(|| read_file(path))?;
+    let (text, format) = decode(bytes)?;
+    Ok(OpenedFile { text, format, version })
+}
+
+fn read_file(path: &Path) -> io::Result<(Vec<u8>, Version)> {
+    let mut file = fs::File::open(path)?;
+    let metadata = file.metadata()?;
+    let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
+    file.read_to_end(&mut bytes)?;
+    let version = Version::new(&metadata, &bytes);
+    Ok((bytes, version))
 }
 
 /// The same answer for every path that leads to the same file, whatever its case, slashes, short
@@ -80,16 +103,26 @@ pub fn identify(path: &Path) -> String {
         .into_owned()
 }
 
-/// Replaces the file only once the new version is fully on disk. If the encoding does not have one
-/// of the characters, this answers with the first one and leaves the file alone.
-pub fn save_file(path: &Path, text: &str, format: Format) -> Result<Option<char>, FileError> {
-    match encode(text, format) {
-        Ok(bytes) => replace_file(path, &bytes).map(|()| None),
-        Err(misfit) => Ok(Some(misfit)),
+/// Replaces the file only once the new version is fully on disk. With `seen`, it replaces only that
+/// version of the file.
+pub fn save_file(
+    path: &Path,
+    text: &str,
+    format: Format,
+    seen: Option<&Version>,
+) -> Result<SaveOutcome, FileError> {
+    let bytes = match encode(text, format) {
+        Ok(bytes) => bytes,
+        Err(character) => return Ok(SaveOutcome::Misfit { character }),
+    };
+    if seen.is_some_and(|seen| matches!(check_contents(path, seen), Check::Changed { .. })) {
+        return Ok(SaveOutcome::Changed);
     }
+    let version = replace_file(path, &bytes)?;
+    Ok(SaveOutcome::Saved { version })
 }
 
-fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), FileError> {
+fn replace_file(path: &Path, bytes: &[u8]) -> Result<Version, FileError> {
     let target = resolve_target(path)?;
     // Renaming would replace a read-only file, which writing to it never does.
     if fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {
@@ -98,7 +131,7 @@ fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), FileError> {
     let is_new = !target.exists();
     let temporary = temporary_sibling(&target);
     let result = write_new_file(&temporary, bytes)
-        .and_then(|()| retry_while_locked(|| replace_with(&temporary, &target)));
+        .and_then(|version| retry_while_locked(|| replace_with(&temporary, &target)).map(|()| version));
     // Without the original, the new version is the only copy left.
     if result.is_err() && (is_new || target.exists()) {
         let _ = fs::remove_file(&temporary);
@@ -177,11 +210,14 @@ fn replace_with(temporary: &Path, target: &Path) -> io::Result<()> {
     fs::rename(temporary, target)
 }
 
-fn write_new_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn write_new_file(path: &Path, bytes: &[u8]) -> io::Result<Version> {
     let mut file = fs::File::create(path)?;
     file.write_all(bytes)?;
     // Without this, a power cut could leave an empty file behind.
-    file.sync_all()
+    file.sync_all()?;
+    // Moving the file keeps its time. Looking only after that could take the time of a change by
+    // another program for our own.
+    Ok(Version::new(&file.metadata()?, bytes))
 }
 
 fn retry_while_locked<T>(attempt: impl Fn() -> io::Result<T>) -> io::Result<T> {

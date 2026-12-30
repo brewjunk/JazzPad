@@ -15,7 +15,13 @@ import {
 import { type Command, EditorView } from "@codemirror/view";
 import { untrack } from "svelte";
 import { editorSetup } from "./editorSetup";
-import { type FileContents, type FileFormat, NEW_FILE_FORMAT } from "./ipc";
+import {
+  type FileContents,
+  type FileFormat,
+  type FileVersion,
+  NEW_FILE_FORMAT,
+  type OpenedFile,
+} from "./ipc";
 import { languageOf, type NamedLanguage } from "./languages";
 import {
   keepLineEndings,
@@ -23,6 +29,7 @@ import {
   type LineEnding,
   type LineEndings,
   lineEndingsOf,
+  replaceText,
   sameLineEndings,
   switchLineEndings,
   textWithLineEndings,
@@ -54,7 +61,16 @@ export class OpenFile {
   });
   #state = $state.raw() as EditorState;
   #saved = $state.raw() as Version;
-  readonly modified = $derived.by(() => {
+  /** What is on disk as far as the user knows. `null` until a new file is saved. */
+  onDisk: FileVersion | null = null;
+  /** Another program deleted or moved the file. */
+  isMissing = $state(false);
+  /** The user knows that the disk has something else, and keeps this text. */
+  #isKept = $state(false);
+  readonly modified = $derived.by(() => this.isMissing || this.hasEdits);
+  /** Whether loading the file again would lose something. */
+  readonly hasEdits: boolean = $derived.by(() => {
+    if (this.#isKept) return true;
     const now = this.version;
     if (!now.doc.eq(this.#saved.doc)) return true;
     // Without line breaks there is nothing that could differ.
@@ -98,11 +114,15 @@ export class OpenFile {
   /** `number` tells files that were never saved apart. */
   constructor(
     place: Place | null,
-    { text, format }: FileContents = { text: "", format: NEW_FILE_FORMAT },
+    { text, format, version }: FileContents & Partial<OpenedFile> = {
+      text: "",
+      format: NEW_FILE_FORMAT,
+    },
     readonly number = 1,
   ) {
     this.place = place;
     this.format = format;
+    this.onDisk = version ?? null;
     this.#state = EditorState.create({
       doc: text,
       extensions: [
@@ -131,12 +151,33 @@ export class OpenFile {
   }
 
   /** `version` is what was written, which may be older than what is in the editor now. */
-  markSaved(place: Place, version: Version, format: FileFormat) {
+  markSaved(place: Place, version: Version, format: FileFormat, onDisk: FileVersion) {
     this.#saved = version;
     this.format = format;
+    this.#nowOnDisk(onDisk);
     if (place === this.place) return;
     this.place = place;
     this.#followName();
+  }
+
+  /** Takes over what another program wrote. Undo brings the text from before back. */
+  reload({ text, format, version }: OpenedFile) {
+    this.#dispatch(replaceText(this.#state, text));
+    this.#saved = this.version;
+    this.format = format;
+    this.#nowOnDisk(version);
+  }
+
+  /** The user has decided against what another program wrote. */
+  keep(onDisk: FileVersion) {
+    this.#nowOnDisk(onDisk);
+    this.#isKept = true;
+  }
+
+  #nowOnDisk(version: FileVersion) {
+    this.onDisk = version;
+    this.isMissing = false;
+    this.#isKept = false;
   }
 
   pickLanguage(language: NamedLanguage | null) {
