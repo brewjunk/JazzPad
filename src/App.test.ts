@@ -125,6 +125,13 @@ describe("opening from Windows", () => {
 });
 
 describe("the window", () => {
+  it("opens Windows settings to make JazzPad the default app", async () => {
+    const { fake, user } = start();
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    await user.click(screen.getByRole("menuitem", { name: /Make default/ }));
+    await waitFor(() => expect(fake.defaultAppsOpened).toBe(1));
+  });
+
   it("has its own buttons", async () => {
     const { fake, user } = start();
     await user.click(screen.getByRole("button", { name: "Minimize" }));

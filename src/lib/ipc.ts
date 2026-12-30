@@ -104,6 +104,8 @@ export interface Ipc {
   setTitle(title: string): void;
   /** Changes what `prefers-color-scheme` says, and remembers it for the next start. */
   setTheme(theme: Theme): Promise<void>;
+  /** Opens the page of Windows settings where the user can make JazzPad the default app. */
+  openDefaultApps(): Promise<void>;
   minimizeWindow(): void;
   toggleMaximizeWindow(): void;
   /** Asks to close, like Alt+F4 does. */

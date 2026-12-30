@@ -1,3 +1,4 @@
+pub mod default_apps;
 pub mod encoding;
 pub mod files;
 pub mod launch;
@@ -138,6 +139,11 @@ async fn discard_copies(app: AppHandle, ids: Vec<String>) -> Result<(), FileErro
     run_blocking(move || recovery::discard(&folder, &ids)).await
 }
 
+#[tauri::command]
+async fn open_default_apps() -> Result<(), FileError> {
+    run_blocking(default_apps::open_settings).await
+}
+
 /// The files that arrived since the window last asked.
 #[tauri::command]
 fn take_waiting_files(waiting: State<WaitingFiles>) -> Vec<PathBuf> {
@@ -188,7 +194,8 @@ pub fn run() {
             finish_copy,
             last_copies,
             load_copy,
-            discard_copies
+            discard_copies,
+            open_default_apps
         ])
         .run(tauri::generate_context!())
         .expect("JazzPad could not start");

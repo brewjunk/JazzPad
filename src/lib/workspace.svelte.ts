@@ -256,6 +256,15 @@ export class Workspace {
       }
     });
 
+  makeDefault = () =>
+    this.#oneAtATime(async () => {
+      try {
+        await this.ipc.openDefaultApps();
+      } catch (error) {
+        await this.#ask("Could not open Windows settings", reasonOf(error), OK);
+      }
+    });
+
   /** Ignores a command while another one waits for an answer or for the disk. */
   async #oneAtATime<T>(command: () => Promise<T>): Promise<T | undefined> {
     if (this.#busy) return undefined;

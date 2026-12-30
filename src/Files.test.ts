@@ -91,6 +91,7 @@ describe("opening and saving", () => {
       "Zoom out Ctrl+-",
       "Reset zoom Ctrl+0",
       "Dark theme Ctrl+Shift+L",
+      "Make default… Ctrl+Shift+D",
     ]);
     await app.user.click(screen.getByRole("menuitem", { name: /New/ }));
     await waitFor(() => expect(app.fake.title).toBe("Untitled - JazzPad"));

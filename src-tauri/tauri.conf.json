@@ -27,7 +27,24 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "JazzPad",
+    "category": "DeveloperTool",
+    "shortDescription": "A simple text and script editor",
+    "resources": {
+      "resources/jazz-txt.ico": "jazz-txt.ico",
+      "resources/jazz-log.ico": "jazz-log.ico",
+      "resources/jazz-code.ico": "jazz-code.ico"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer/hooks.nsh"
+      }
+    },
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"]
   }
 }

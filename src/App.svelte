@@ -89,6 +89,7 @@
       shortcut: "Ctrl+Shift+L",
       run: () => workspace.setTheme(otherTheme),
     },
+    { label: "Make default…", shortcut: "Ctrl+Shift+D", run: workspace.makeDefault },
   ]);
 
   /** The web view would reload the page, and lose the text, or print it. */

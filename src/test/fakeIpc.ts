@@ -44,6 +44,7 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     /** The theme to start with next time. */
     rememberedTheme: null as Theme | null,
     minimized: 0,
+    defaultAppsOpened: 0,
     maximizeToggled: 0,
     pickToOpen: (...paths: string[]) => void (toOpen = paths),
     /** Makes `link` another path to the file at `path`. */
@@ -123,6 +124,7 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
         useWindowsTheme(theme);
         fake.rememberedTheme = theme;
       },
+      openDefaultApps: async () => void (fake.defaultAppsOpened += 1),
       minimizeWindow: () => void (fake.minimized += 1),
       toggleMaximizeWindow: () => void (fake.maximizeToggled += 1),
       closeWindow: () => void (fake.closed = mayClose()),

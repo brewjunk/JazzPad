@@ -14,3 +14,4 @@ You need Node.js, Rust and the Visual Studio C++ build tools.
 | `npm run tauri dev` | Runs the app |
 | `npm run verify` | Runs every check |
 | `npm run tauri build -- --no-bundle` | Builds `src-tauri/target/release/jazzpad.exe` |
+| `npm run tauri build` | Builds the installer too, in `src-tauri/target/release/bundle/nsis` |
