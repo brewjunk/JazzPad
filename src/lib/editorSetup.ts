@@ -1,12 +1,11 @@
-import { history, historyKeymap, indentWithTab, standardKeymap } from "@codemirror/commands";
+import { history, historyKeymap, standardKeymap } from "@codemirror/commands";
 import {
   bracketMatching,
   HighlightStyle,
   indentOnInput,
-  indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
-import { EditorState, type Extension } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -16,6 +15,7 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { fileIndentation } from "./indentation";
 
 // The colours are variables from app.css, which has them for light and dark.
 const colours = HighlightStyle.define([
@@ -47,7 +47,12 @@ const colours = HighlightStyle.define([
 ]);
 
 const theme = EditorView.theme({
-  "&": { height: "100%", color: "var(--text)", backgroundColor: "var(--paper)", fontSize: "14px" },
+  "&": {
+    height: "100%",
+    color: "var(--text)",
+    backgroundColor: "var(--paper)",
+    fontSize: "calc(14px * var(--zoom, 1))",
+  },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": {
     overflow: "auto",
@@ -78,12 +83,11 @@ export const editorSetup: Extension = [
   history(),
   bracketMatching(),
   indentOnInput(),
-  indentUnit.of("    "),
-  EditorState.tabSize.of(4),
+  fileIndentation,
   syntaxHighlighting(colours),
   theme,
   // Not CodeMirror's default shortcuts: the spec leaves them out, and the ones that move or delete
   // whole lines would leave their line endings behind.
-  keymap.of([...standardKeymap, ...historyKeymap, indentWithTab]),
+  keymap.of([...standardKeymap, ...historyKeymap]),
   EditorView.contentAttributes.of({ "aria-label": "Text editor" }),
 ];

@@ -21,6 +21,11 @@ export interface Question {
 
 const OK: Choice[] = [{ label: "OK", isDefault: true, isCancel: true }];
 
+/** What lies over the top right corner of the editor. */
+export type Bar = "line";
+
+const ZOOM_STEPS = [50, 60, 70, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+
 /** The open files, and everything that can happen to them. */
 export class Workspace {
   /** In the order of their tabs. There is always at least one. */
@@ -30,6 +35,9 @@ export class Workspace {
   question = $state.raw<Question | null>(null);
   /** Something to know that needs no answer. */
   notice = $state.raw<string | null>(null);
+  bar = $state<Bar | null>(null);
+  /** The size of the text, in percent. */
+  zoom = $state(100);
   /** What to reopen next time. */
   readonly tabs: Tabs = $derived.by(() => {
     const saved = this.files.filter(({ place }) => place !== null);
@@ -107,6 +115,20 @@ export class Workspace {
       this.files = left.length > 0 ? left : [this.#untitled(left)];
       if (this.file === file) this.file = this.files[Math.min(index, this.files.length - 1)];
     });
+
+  closeBar = () => {
+    this.bar = null;
+    this.file.focus();
+  };
+
+  /** One step larger or smaller. */
+  changeZoom = (step: 1 | -1) => {
+    this.zoom = ZOOM_STEPS[ZOOM_STEPS.indexOf(this.zoom) + step] ?? this.zoom;
+  };
+
+  resetZoom = () => {
+    this.zoom = 100;
+  };
 
   /** Whether the window may close now. */
   mayClose = async (): Promise<boolean> => {

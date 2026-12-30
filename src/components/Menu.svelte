@@ -46,7 +46,7 @@
   {#if isOpen}
     <div
       role="menu"
-      class="absolute top-full left-0 z-40 mt-1 w-56 rounded-md border border-zinc-200 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+      class="absolute top-full left-0 z-40 mt-1 max-h-[calc(100vh-4rem)] w-64 overflow-y-auto rounded-md border border-zinc-200 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
     >
       {#each commands as { label, shortcut, run } (label)}
         <button

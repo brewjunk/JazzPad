@@ -7,6 +7,18 @@ export interface FileFormat {
   bom: boolean;
 }
 
+const ENCODING_NAMES: Record<Encoding, string> = {
+  "utf-8": "UTF-8",
+  "utf-16le": "UTF-16 LE",
+  "utf-16be": "UTF-16 BE",
+  "windows-1252": "Windows-1252",
+};
+
+/** For the user. */
+export function nameOfFormat({ encoding, bom }: FileFormat): string {
+  return ENCODING_NAMES[encoding] + (bom ? " with BOM" : "");
+}
+
 export const NEW_FILE_FORMAT: FileFormat = { encoding: "utf-8", bom: false };
 
 /** The text of a file, with its own line endings and without its byte order mark. */

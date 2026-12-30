@@ -2,6 +2,8 @@ export interface Command {
   label: string;
   /** As the menu shows it, such as "Ctrl+Shift+S". It is also what triggers the command. */
   shortcut: string;
+  /** Other ways to type the shortcut, which the menu does not show. */
+  aliases?: string[];
   run: () => void;
 }
 
@@ -12,7 +14,7 @@ export function shortcutOf(event: KeyboardEvent): string {
     event.ctrlKey && "Ctrl",
     event.altKey && "Alt",
     event.shiftKey && "Shift",
-    key.length === 1 ? key.toUpperCase() : key,
+    key.length === 1 ? key.toUpperCase() : key.replace(/^Arrow/, ""),
   ]
     .filter(Boolean)
     .join("+");

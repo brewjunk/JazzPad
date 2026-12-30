@@ -1,10 +1,13 @@
 <script lang="ts">
   import { MediaQuery } from "svelte/reactivity";
   import Editor from "./components/Editor.svelte";
+  import GoToLine from "./components/GoToLine.svelte";
   import QuestionDialog from "./components/QuestionDialog.svelte";
+  import StatusBar from "./components/StatusBar.svelte";
   import Titlebar from "./components/Titlebar.svelte";
   import { type Command, shortcutOf } from "./lib/commands";
   import type { Ipc } from "./lib/ipc";
+  import { nameOfLineEnding } from "./lib/lineEndings";
   import { Workspace } from "./lib/workspace.svelte";
 
   let { ipc }: { ipc: Ipc } = $props();
@@ -16,6 +19,8 @@
   onCloseRequested(workspace.mayClose);
   void workspace.start();
   onFilesArrive(workspace.openArrived);
+
+  let statusBar: StatusBar;
 
   /** Windows decides until the user picks a theme. The style sheet follows the same query. */
   const dark = new MediaQuery("prefers-color-scheme: dark");
@@ -29,6 +34,27 @@
     { label: "Close tab", shortcut: "Ctrl+W", run: () => workspace.close(workspace.file) },
     { label: "Next tab", shortcut: "Ctrl+Tab", run: () => workspace.selectNext(1) },
     { label: "Previous tab", shortcut: "Ctrl+Shift+Tab", run: () => workspace.selectNext(-1) },
+    { label: "Go to line…", shortcut: "Ctrl+G", run: () => (workspace.bar = "line") },
+    { label: "Language…", shortcut: "Ctrl+M", run: () => statusBar.pickLanguage() },
+    {
+      label: `Switch line endings to ${nameOfLineEnding(workspace.file.otherLineEnding)}`,
+      shortcut: "Ctrl+Shift+E",
+      run: () => workspace.file.switchLineEndings(),
+    },
+    {
+      label: workspace.file.wraps ? "Turn word wrap off" : "Turn word wrap on",
+      shortcut: "Alt+Z",
+      run: () => workspace.file.toggleWrap(),
+    },
+    {
+      label: "Zoom in",
+      shortcut: "Ctrl++",
+      // The same key without Shift, and with it on other keyboards.
+      aliases: ["Ctrl+=", "Ctrl+Shift++"],
+      run: () => workspace.changeZoom(1),
+    },
+    { label: "Zoom out", shortcut: "Ctrl+-", run: () => workspace.changeZoom(-1) },
+    { label: "Reset zoom", shortcut: "Ctrl+0", run: workspace.resetZoom },
     {
       label: otherTheme === "dark" ? "Dark theme" : "Light theme",
       shortcut: "Ctrl+Shift+L",
@@ -40,8 +66,14 @@
   const BLOCKED = ["F5", "Ctrl+F5", "Shift+F5", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+P"];
 
   function handleKey(event: KeyboardEvent) {
+    if (event.key === "Escape" && !event.defaultPrevented && !workspace.question) {
+      if (workspace.bar) workspace.closeBar();
+      return;
+    }
     const shortcut = shortcutOf(event);
-    const command = commands.find((command) => command.shortcut === shortcut);
+    const command = commands.find(
+      (command) => command.shortcut === shortcut || command.aliases?.includes(shortcut),
+    );
     if (!command && !BLOCKED.includes(shortcut)) return;
     event.preventDefault();
     if (!event.repeat && !workspace.question) command?.run();
@@ -90,7 +122,24 @@
       </button>
     </div>
   {/if}
-  <Editor file={workspace.file} />
+  <div
+    class="relative min-h-0 flex-1"
+    onwheel={(event) => {
+      if (!event.ctrlKey || event.deltaY === 0) return;
+      event.preventDefault();
+      workspace.changeZoom(event.deltaY < 0 ? 1 : -1);
+    }}
+  >
+    <Editor file={workspace.file} zoom={workspace.zoom} />
+    {#if workspace.bar === "line"}
+      <GoToLine file={workspace.file} onClose={workspace.closeBar} />
+    {/if}
+  </div>
+  <StatusBar
+    bind:this={statusBar}
+    file={workspace.file}
+    onGoToLine={() => (workspace.bar = "line")}
+  />
 </main>
 
 {#if workspace.question}
