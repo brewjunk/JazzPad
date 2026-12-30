@@ -1,6 +1,6 @@
 # JazzPad: version 1
 
-Status: draft, waiting for review.
+Status: agreed.
 
 ## What it is
 
@@ -9,13 +9,14 @@ An old-school text editor that opens any text or script file, highlights it prop
 ## What it does
 
 - **Files:** new, open, save and save as. Open by drag and drop, from the command line, or with "Open with" in Explorer.
-- **Tabs:** one window. A file opened from Explorer becomes a tab in it. Unsaved tabs are marked.
-- **Highlighting:** the language comes from the file name or extension, and can be changed by hand. Unknown files are plain text.
-- **Editing:** line numbers, undo and redo, auto-indent, Tab to indent, matching brackets, go to line, word wrap on or off.
+- **Tabs:** one window. A file opened from Explorer becomes a tab in it. Unsaved tabs are marked. The last tabs reopen at start.
+- **Highlighting:** the language comes from the file name or extension, and can be changed by hand. Unknown files are plain text. It stays on for large files.
+- **Editing:** line numbers, undo and redo, auto-indent, Tab to indent (the file's own style, or 4 spaces), matching brackets, go to line, word wrap (starts on for `.txt` and `.log`, off for code).
 - **Find and replace:** match case, whole word and regular expressions.
-- **Look:** JazzDocs' title bar and tabs, light and dark themes, zoom, and one bundled coding font (JetBrains Mono).
+- **Diff mode:** compares two open tabs side by side, view-only. The first tab picked goes on the left, the second on the right. Removed is red, added is green. Ctrl+Down and Ctrl+Up go to the next and previous change.
+- **Look:** JazzDocs' title bar and tabs, light and dark themes (following Windows until one is picked), zoom, and one bundled coding font (JetBrains Mono). One small menu, no toolbar.
 - **Status bar:** line and column, language, encoding and line endings.
-- **Safety:** asks before closing unsaved work, recovers it after a crash, and warns when another program has changed the file.
+- **Safety:** one warning lists all unsaved files before closing. Unsaved work is recovered after a crash. A file changed by another program reloads by itself, unless it has unsaved edits: then JazzPad asks.
 
 ## Never damage a file
 
@@ -33,13 +34,27 @@ New files are UTF-8 without a BOM, with CRLF line endings.
 
 - **App:** Jazz in a yellow construction hat with a black outline.
 - **Code files:** Jazz with a green CODE badge.
-- **Text files:** Jazz with a purple TXT badge.
+- **`.txt` files:** Jazz with a purple TXT badge.
+- **`.log` files:** Jazz with an orange LOG badge.
 
 The sources are in `icons/`. `python icons/build.py` renders them into `src-tauri/`.
 
+## File types
+
+A "Make default" button opens Windows settings, where the user confirms the types. Windows does not let an app replace a chosen default by itself.
+
+| Files | JazzPad |
+|---|---|
+| `.txt` `.log` | Default |
+| `.csv` `.json` `.jsonc` `.xml` `.yaml` `.yml` `.toml` `.ini` `.cfg` `.conf` `.env` | Default, CODE icon |
+| `.py` `.c` `.h` `.cpp` `.hpp` `.cs` `.rs` `.go` `.java` `.kt` `.rb` `.php` `.lua` `.sql` `.sh` `.css` `.scss` `.js` `.mjs` `.ts` `.tsx` `.jsx` `.svelte` `.vue` `.ps1` `.psm1` | Default, CODE icon |
+| `.bat` `.cmd` `.vbs` `.reg` | "Open with" only: they run when double-clicked |
+| `.md` | "Open with" only: JazzDocs opens these |
+| `.html` `.svg` | Left with the browser |
+
 ## What it leaves out
 
-Bold, italics and any other formatting, Markdown preview, AI, plugins, a file tree, a terminal, running scripts, autocomplete, error checking, Git, accounts and telemetry.
+Bold, italics and any other formatting, Markdown preview, tables for CSV, auto-save, editing or merging in Diff mode, AI, plugins, a file tree, a terminal, running scripts, autocomplete, error checking, Git, accounts and telemetry.
 
 ## How it is built
 
@@ -57,13 +72,12 @@ Tauri 2, Rust, Svelte 5, TypeScript, Tailwind 4 and CodeMirror 6: the same as Ja
 ## Order of work
 
 1. **One file:** a window that opens, highlights, edits and saves one file, with tests that its bytes are kept.
-2. **Tabs:** JazzDocs' title bar and tabs, themes, one window, drag and drop.
+2. **Tabs:** JazzDocs' title bar and tabs, themes, one window, drag and drop, last tabs reopened.
 3. **Editing:** find and replace, go to line, status bar, wrap and zoom.
-4. **Safety:** recovery, and changes made by other programs.
-5. **Release:** icon, "Open with" and an installer.
+4. **Diff mode.**
+5. **Safety:** recovery, and changes made by other programs.
+6. **Release:** file types, "Make default" and an installer.
 
-## To decide
+## Scope of version 1
 
-- **Default app:** decided: JazzPad is meant to be the default for `.txt` and code files. Still open: the exact list of extensions, and how the installer gets Windows to accept it.
-- **Reopen the last tabs at start:** proposed: no, start with an empty file.
-- **Linux:** proposed: Windows only for version 1.
+Windows only, for personal use: a normal installer, no Microsoft Store package. Linux may follow later.
