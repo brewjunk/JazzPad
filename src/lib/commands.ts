@@ -8,6 +8,12 @@ export interface Command {
   run: () => void;
 }
 
+export interface Menu {
+  name: string;
+  /** The menu shows a line between them. */
+  groups: Command[][];
+}
+
 /** The shortcut a key press stands for, written as in `Command`. */
 export function shortcutOf(event: KeyboardEvent): string {
   const { key } = event;

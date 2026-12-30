@@ -9,7 +9,7 @@ type App = ReturnType<typeof start>;
 const LEFT = "same\nold word here\nsame too\nremoved\nthe last line of both\n";
 const RIGHT = "same\nnew word here\nsame too\nthe last line of both\nadded\n";
 
-const button = () => screen.getByRole("button", { name: "Diff" });
+const button = () => screen.getByRole("switch", { name: "Diff" });
 const mode = () => screen.queryByRole("region", { name: "Diff mode" });
 const side = (label: "Left" | "Right") => screen.getByRole("textbox", { name: new RegExp(label) });
 const status = () => within(mode() as HTMLElement).getByRole("status").textContent?.replace(/\s+/g, " ").trim();
@@ -67,8 +67,10 @@ describe("picking the tabs", () => {
   it("can be cancelled with Esc", async () => {
     const app = await startWithTabs(FILES);
     await app.user.click(button());
+    expect(button()).toBeChecked();
     await pick(app, "a.txt");
     await app.user.keyboard("{Escape}");
+    expect(button()).not.toBeChecked();
     expect(mode()).not.toBeInTheDocument();
     expect(editor()).toHaveFocus();
     await app.user.click(button());
@@ -81,6 +83,7 @@ describe("Diff mode", () => {
     const app = await startWithTabs(FILES);
     await compare(app, "a.txt", "b.txt");
     expect(mode()).toHaveTextContent("Diff mode");
+    expect(button()).toBeChecked();
     expect(parts("Left", ".cm-changedLine")).toEqual(["old word here", "removed"]);
     expect(parts("Right", ".cm-changedLine")).toEqual(["new word here", "added"]);
     expect(parts("Left", ".cm-changedText")).toEqual(expect.arrayContaining(["old"]));

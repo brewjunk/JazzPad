@@ -154,7 +154,7 @@ describe("a file changed by another program", () => {
     const app = start({ "C:/a.txt": "same\nleft\n", "C:/b.txt": "same\nright\n" });
     app.fake.arrive("C:/a.txt", "C:/b.txt");
     await waitFor(() => expect(tabs()).toHaveLength(2));
-    await app.user.click(screen.getByRole("button", { name: "Diff" }));
+    await app.user.click(screen.getByRole("switch", { name: "Diff" }));
     await app.user.click(screen.getByRole("button", { name: /^a.txt/ }));
     await app.user.click(screen.getByRole("button", { name: /^b.txt/ }));
     expect(screen.getByRole("status")).toHaveTextContent("1 change.");

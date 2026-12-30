@@ -1,5 +1,5 @@
 import type { Comparison } from "./comparison";
-import { type FileCheck, type Ipc, NEW_FILE_FORMAT, type RecoveryCopy, type Tabs, type Theme } from "./ipc";
+import { type FileCheck, type Ipc, NEW_FILE_FORMAT, type RecoveryCopy, type Tabs, type Theme, type WebPage } from "./ipc";
 import { OpenFile, type Place } from "./openFile.svelte";
 import { fileName } from "./paths";
 import { Recovery } from "./recovery";
@@ -156,6 +156,13 @@ export class Workspace {
       if (this.file === file) this.file = this.files[Math.min(index, this.files.length - 1)];
     });
 
+  closeAll = () =>
+    this.#oneAtATime(async () => {
+      if (!(await this.#mayLoseAll())) return;
+      this.files = [this.#untitled([])];
+      this.file = this.files[0];
+    });
+
   openBar = (bar: Bar) => {
     const text = bar === "line" ? null : this.file.textToFind;
     if (text !== null && !this.search.regexp) this.search = { ...this.search, text };
@@ -232,6 +239,20 @@ export class Workspace {
     }
   };
 
+  /** Closes the window after asking. Unsaved files have a question of their own, which is enough. */
+  closeApp = async () => {
+    if (!this.files.some(({ modified }) => modified)) {
+      const answer = await this.#oneAtATime(() =>
+        this.#ask("Close JazzPad?", "Your saved files open again next time.", [
+          { label: "Cancel", isCancel: true },
+          { label: "Close JazzPad", isDefault: true },
+        ]),
+      );
+      if (answer !== "Close JazzPad") return;
+    }
+    this.ipc.closeWindow();
+  };
+
   /** Whether the window may close now. */
   mayClose = async (): Promise<boolean> => {
     // A slow network drive must not hold the window open while the last tabs come back.
@@ -257,13 +278,20 @@ export class Workspace {
     });
 
   makeDefault = () =>
-    this.#oneAtATime(async () => {
+    this.#outside("Could not open Windows settings", () => this.ipc.openDefaultApps());
+
+  openWebPage = (page: WebPage) =>
+    this.#outside("Could not open the web page", () => this.ipc.openWebPage(page));
+
+  #outside(failure: string, open: () => Promise<void>) {
+    return this.#oneAtATime(async () => {
       try {
-        await this.ipc.openDefaultApps();
+        await open();
       } catch (error) {
-        await this.#ask("Could not open Windows settings", reasonOf(error), OK);
+        await this.#ask(failure, reasonOf(error), OK);
       }
     });
+  }
 
   /** Ignores a command while another one waits for an answer or for the disk. */
   async #oneAtATime<T>(command: () => Promise<T>): Promise<T | undefined> {

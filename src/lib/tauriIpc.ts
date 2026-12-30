@@ -80,6 +80,7 @@ export function createTauriIpc(): Ipc {
     setTitle: (title) => void appWindow.setTitle(title),
     setTheme: (theme) => invoke<void>("set_theme", { theme }).catch(asError),
     openDefaultApps: () => invoke<void>("open_default_apps").catch(asError),
+    openWebPage: (page) => invoke<void>("open_web_page", { page }).catch(asError),
     minimizeWindow: () => void appWindow.minimize(),
     toggleMaximizeWindow: () => void appWindow.toggleMaximize(),
     closeWindow: () => void appWindow.close(),

@@ -1,7 +1,7 @@
-pub mod default_apps;
 pub mod encoding;
 pub mod files;
 pub mod launch;
+pub mod outside;
 pub mod recovery;
 pub mod settings;
 pub mod transfer;
@@ -9,6 +9,7 @@ pub mod version;
 
 use files::{FileError, SaveOutcome};
 use launch::{files_in, WaitingFiles};
+use outside::WebPage;
 use recovery::{Copies, CopyHeader, PartHeader, PART_HEADER};
 use settings::{Remembered, Settings, Tabs, Theme};
 use serde::Deserialize;
@@ -141,7 +142,12 @@ async fn discard_copies(app: AppHandle, ids: Vec<String>) -> Result<(), FileErro
 
 #[tauri::command]
 async fn open_default_apps() -> Result<(), FileError> {
-    run_blocking(default_apps::open_settings).await
+    run_blocking(outside::open_default_apps).await
+}
+
+#[tauri::command]
+async fn open_web_page(page: WebPage) -> Result<(), FileError> {
+    run_blocking(move || outside::open_web_page(page)).await
 }
 
 /// The files that arrived since the window last asked.
@@ -195,7 +201,8 @@ pub fn run() {
             last_copies,
             load_copy,
             discard_copies,
-            open_default_apps
+            open_default_apps,
+            open_web_page
         ])
         .run(tauri::generate_context!())
         .expect("JazzPad could not start");

@@ -6,6 +6,7 @@ import {
   NEW_FILE_FORMAT,
   type Tabs,
   type Theme,
+  type WebPage,
 } from "../lib/ipc";
 import { useWindowsTheme } from "./theme";
 
@@ -45,6 +46,7 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     rememberedTheme: null as Theme | null,
     minimized: 0,
     defaultAppsOpened: 0,
+    webPages: [] as WebPage[],
     maximizeToggled: 0,
     pickToOpen: (...paths: string[]) => void (toOpen = paths),
     /** Makes `link` another path to the file at `path`. */
@@ -125,6 +127,7 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
         fake.rememberedTheme = theme;
       },
       openDefaultApps: async () => void (fake.defaultAppsOpened += 1),
+      openWebPage: async (page) => void fake.webPages.push(page),
       minimizeWindow: () => void (fake.minimized += 1),
       toggleMaximizeWindow: () => void (fake.maximizeToggled += 1),
       closeWindow: () => void (fake.closed = mayClose()),

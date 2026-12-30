@@ -111,7 +111,7 @@
 
 <section
   aria-label="Diff mode"
-  class="absolute inset-0 z-10 flex flex-col bg-(--paper)"
+  class="absolute inset-0 z-10 flex flex-col bg-(--paper) transition-opacity duration-200 starting:opacity-0"
   style:--zoom={zoom / 100}
 >
   <div

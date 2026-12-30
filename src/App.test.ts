@@ -127,7 +127,7 @@ describe("opening from Windows", () => {
 describe("the window", () => {
   it("opens Windows settings to make JazzPad the default app", async () => {
     const { fake, user } = start();
-    await user.click(screen.getByRole("button", { name: "Menu" }));
+    await user.click(screen.getByRole("button", { name: "Help" }));
     await user.click(screen.getByRole("menuitem", { name: /Make default/ }));
     await waitFor(() => expect(fake.defaultAppsOpened).toBe(1));
   });
@@ -143,7 +143,7 @@ describe("the window", () => {
   it("follows the theme of Windows until one is picked, which is remembered", async () => {
     const { fake, user } = start();
     const offers = async (name: string) => {
-      await user.click(screen.getByRole("button", { name: "Menu" }));
+      await user.click(screen.getByRole("button", { name: "View" }));
       expect(screen.getByRole("menuitem", { name: /theme/ })).toHaveTextContent(name);
       await user.keyboard("{Escape}");
     };

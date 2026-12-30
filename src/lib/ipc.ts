@@ -71,6 +71,9 @@ export interface Tabs {
 
 export type Theme = "light" | "dark";
 
+/** JazzPad's own pages on GitHub. */
+export type WebPage = "repository" | "issues";
+
 /** Everything the window needs from outside: the file engine, and Windows itself. */
 export interface Ipc {
   /** The paths the user picked: none if they cancelled. */
@@ -106,6 +109,8 @@ export interface Ipc {
   setTheme(theme: Theme): Promise<void>;
   /** Opens the page of Windows settings where the user can make JazzPad the default app. */
   openDefaultApps(): Promise<void>;
+  /** Opens the page in the browser. */
+  openWebPage(page: WebPage): Promise<void>;
   minimizeWindow(): void;
   toggleMaximizeWindow(): void;
   /** Asks to close, like Alt+F4 does. */

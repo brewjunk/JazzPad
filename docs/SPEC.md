@@ -13,8 +13,10 @@ An old-school text editor that opens any text or script file, highlights it prop
 - **Highlighting:** the language comes from the file name or extension, and can be changed by hand. Unknown files are plain text. It stays on for large files.
 - **Editing:** line numbers, undo and redo, auto-indent, Tab to indent (the file's own style, or 4 spaces), matching brackets, go to line, word wrap (starts on for `.txt` and `.log`, off for code).
 - **Find and replace:** match case, whole word and regular expressions.
-- **Diff mode:** compares two open tabs side by side, view-only. The first tab picked goes on the left, the second on the right. Removed is red, added is green. Ctrl+Down and Ctrl+Up go to the next and previous change.
-- **Look:** JazzDocs' title bar and tabs, light and dark themes (following Windows until one is picked), zoom, and one bundled coding font (JetBrains Mono). One small menu, no toolbar.
+- **Diff mode:** compares two open tabs side by side, view-only. A switch at the right of the title bar turns it on and shows the open tabs to pick from. The first tab picked goes on the left, the second on the right. Removed is red, added is green. Ctrl+Down and Ctrl+Up go to the next and previous change.
+- **Look:** JazzDocs' title bar and tabs, light and dark themes (following Windows until one is picked), zoom, and one bundled coding font (JetBrains Mono). No toolbar.
+- **Menus:** File, Edit, View and Help, as in JazzDocs. They reach every command and show its shortcut. "Close JazzPad" is at the bottom of File and asks first; with unsaved files, only the warning about those appears. "Close all tabs" warns once about unsaved files too.
+- **Help:** a quick guide with every shortcut and a few tips, and "About JazzPad" with the version and links to GitHub.
 - **Status bar:** line and column, language, encoding and line endings. Clicking the line endings switches the file between CRLF and LF.
 - **Safety:** one warning lists all unsaved files before closing. Unsaved work is recovered after a crash. A file changed by another program reloads by itself, unless it has unsaved edits: then JazzPad asks.
 
@@ -90,7 +92,7 @@ Windows only, for personal use: a normal installer, no Microsoft Store package. 
 
 ## Tickets
 
-The work is split into 11 tickets. A ticket can start once the ones it waits for are done. GitHub holds the working copy, under [issue #1](https://github.com/brewjunk/JazzPad/issues/1), which also has the user stories and the technical and testing decisions. If a review changes a ticket, change it in both places.
+The work is split into 12 tickets. A ticket can start once the ones it waits for are done. GitHub holds the working copy, under [issue #1](https://github.com/brewjunk/JazzPad/issues/1), which also has the user stories and the technical and testing decisions. If a review changes a ticket, change it in both places.
 
 | Ticket | Waits for |
 |---|---|
@@ -105,6 +107,7 @@ The work is split into 11 tickets. A ticket can start once the ones it waits for
 | [#10](https://github.com/brewjunk/JazzPad/issues/10) Files changed by another program | #3, #4 |
 | [#11](https://github.com/brewjunk/JazzPad/issues/11) Large files | #3, #4 |
 | [#12](https://github.com/brewjunk/JazzPad/issues/12) Installer, file types and "Make default" | #5 |
+| [#13](https://github.com/brewjunk/JazzPad/issues/13) Menus, Diff switch and Help | #8, #12 |
 
 ### #2: Open, edit and save one file safely
 
@@ -261,3 +264,14 @@ I install JazzPad normally, see its icons in Explorer, and make it the default f
 - [ ] Double-clicking a file in Explorer opens it as a tab
 - [ ] Uninstalling removes JazzPad's file types and icons
 - [ ] Checked by hand on Windows 11, with the result written in this ticket
+
+### #13: Menus, Diff switch and Help
+
+I find every command quickly in short menus, compare two tabs with a switch, and look up shortcuts in a Help menu. This replaces the single menu of #4 and the Diff button of #8.
+
+- [ ] The commands are in File, Edit, View and Help menus, with their shortcuts
+- [ ] "Close JazzPad" is at the bottom of File and asks first; with unsaved files, only the warning about those appears
+- [ ] "Close all tabs" warns once about unsaved files and leaves one empty tab
+- [ ] Diff is an animated switch at the right of the title bar; it shows a Left and a Right box and the open tabs, and none is picked for me
+- [ ] Help has a quick guide with every shortcut and a few tips
+- [ ] "About JazzPad" shows the version and links to GitHub

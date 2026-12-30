@@ -66,32 +66,45 @@ describe("opening and saving", () => {
 
   it("reaches every command from the menu, which shows the shortcuts", async () => {
     const app = await startWith("a");
-    await app.user.click(screen.getByRole("button", { name: "Menu" }));
-    const items = screen.getAllByRole("menuitem").map((item) => item.textContent?.trim());
-    expect(items).toEqual([
-      "New Ctrl+N",
-      "Open… Ctrl+O",
-      "Save Ctrl+S",
-      "Save as… Ctrl+Shift+S",
-      "Close tab Ctrl+W",
-      "Next tab Ctrl+Tab",
-      "Previous tab Ctrl+Shift+Tab",
+    const itemsOf = async (menu: string) => {
+      await app.user.click(screen.getByRole("button", { name: menu }));
+      const items = within(screen.getByRole("menu", { name: menu })).getAllByRole("menuitem");
+      return items.map((item) => item.textContent?.trim());
+    };
+    expect(await itemsOf("Edit")).toEqual([
       "Find… Ctrl+F",
       "Find next F3",
       "Find previous Shift+F3",
       "Replace… Ctrl+H",
       "Go to line… Ctrl+G",
       "Language… Ctrl+M",
+      "Switch line endings to LF Ctrl+Shift+E",
+    ]);
+    expect(await itemsOf("View")).toEqual([
+      "Next tab Ctrl+Tab",
+      "Previous tab Ctrl+Shift+Tab",
       "Diff… Ctrl+D",
       "Next change Ctrl+Down",
       "Previous change Ctrl+Up",
-      "Switch line endings to LF Ctrl+Shift+E",
-      "Turn word wrap off Alt+Z",
       "Zoom in Ctrl++",
       "Zoom out Ctrl+-",
       "Reset zoom Ctrl+0",
+      "Turn word wrap off Alt+Z",
       "Dark theme Ctrl+Shift+L",
+    ]);
+    expect(await itemsOf("Help")).toEqual([
+      "Quick guide F1",
       "Make default… Ctrl+Shift+D",
+      "About JazzPad Shift+F1",
+    ]);
+    expect(await itemsOf("File")).toEqual([
+      "New Ctrl+N",
+      "Open… Ctrl+O",
+      "Save Ctrl+S",
+      "Save as… Ctrl+Shift+S",
+      "Close tab Ctrl+W",
+      "Close all tabs Ctrl+Shift+W",
+      "Close JazzPad… Ctrl+Q",
     ]);
     await app.user.click(screen.getByRole("menuitem", { name: /New/ }));
     await waitFor(() => expect(app.fake.title).toBe("Untitled - JazzPad"));
