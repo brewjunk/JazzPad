@@ -1,12 +1,14 @@
 pub mod encoding;
 pub mod files;
 pub mod launch;
+pub mod recovery;
 pub mod settings;
 pub mod transfer;
 pub mod version;
 
 use files::{FileError, SaveOutcome};
 use launch::{files_in, WaitingFiles};
+use recovery::Copies;
 use settings::{Remembered, Settings, Tabs, Theme};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -99,6 +101,34 @@ async fn remember_tabs(app: AppHandle, tabs: Tabs) -> Result<(), FileError> {
     run_blocking(move || tabs.save(&folder)).await
 }
 
+/// The body is the copy as `recovery::store` describes it.
+#[tauri::command]
+async fn store_copy(app: AppHandle, request: Request<'_>) -> Result<(), FileError> {
+    let InvokeBody::Raw(frame) = request.body() else {
+        return Err("The copy did not arrive as raw bytes.".into());
+    };
+    let (folder, frame) = (data_folder(&app)?, frame.clone());
+    run_blocking(move || recovery::store(&folder, &frame)).await
+}
+
+#[tauri::command]
+async fn last_copies(app: AppHandle) -> Result<Copies, FileError> {
+    let folder = data_folder(&app)?;
+    run_blocking(move || Ok(recovery::list(&folder))).await
+}
+
+#[tauri::command]
+async fn load_copy(app: AppHandle, id: String) -> Result<Response, FileError> {
+    let folder = data_folder(&app)?;
+    run_blocking(move || recovery::load(&folder, &id)).await.map(Response::new)
+}
+
+#[tauri::command]
+async fn discard_copies(app: AppHandle, ids: Vec<String>) -> Result<(), FileError> {
+    let folder = data_folder(&app)?;
+    run_blocking(move || recovery::discard(&folder, &ids)).await
+}
+
 /// The files that arrived since the window last asked.
 #[tauri::command]
 fn take_waiting_files(waiting: State<WaitingFiles>) -> Vec<PathBuf> {
@@ -144,7 +174,11 @@ pub fn run() {
             set_theme,
             last_tabs,
             remember_tabs,
-            take_waiting_files
+            take_waiting_files,
+            store_copy,
+            last_copies,
+            load_copy,
+            discard_copies
         ])
         .run(tauri::generate_context!())
         .expect("JazzPad could not start");

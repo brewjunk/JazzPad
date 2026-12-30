@@ -1,7 +1,8 @@
 import type { Comparison } from "./comparison";
-import { type FileCheck, type Ipc, NEW_FILE_FORMAT, type Tabs, type Theme } from "./ipc";
+import { type FileCheck, type Ipc, NEW_FILE_FORMAT, type RecoveryCopy, type Tabs, type Theme } from "./ipc";
 import { OpenFile, type Place } from "./openFile.svelte";
 import { fileName } from "./paths";
+import { Recovery } from "./recovery";
 import { queryOf, type Search } from "./search";
 
 export interface Choice {
@@ -69,7 +70,11 @@ export class Workspace {
   #arrived: string[] = [];
   #remembering = Promise.resolve();
 
-  constructor(private readonly ipc: Ipc) {}
+  readonly recovery: Recovery;
+
+  constructor(private readonly ipc: Ipc) {
+    this.recovery = new Recovery(ipc, () => this.files);
+  }
 
   /** The one on screen, or below Diff mode. */
   get file(): OpenFile {
@@ -91,7 +96,10 @@ export class Workspace {
       this.#started = true;
       // Some of them may be gone.
       void this.rememberTabs();
+      await this.#offerCopies();
     });
+    // Recovered text may be based on a version that is not on disk any more.
+    void this.#starting.then(this.checkFiles);
   };
 
   openArrived = (paths: string[]) => {
@@ -225,7 +233,7 @@ export class Workspace {
     if (!this.#started && !this.files.some(({ modified }) => modified)) return true;
     await this.#starting;
     const mayClose = (await this.#oneAtATime(() => this.#mayLoseAll())) ?? false;
-    if (mayClose) await this.rememberTabs();
+    if (mayClose) await Promise.all([this.rememberTabs(), this.recovery.finish()]);
     return mayClose;
   };
 
@@ -286,6 +294,58 @@ export class Workspace {
       if (!typedIn.includes(this.file)) this.file = shown ?? reopened[reopened.length - 1];
     }
     if (failures.length > 0) this.#tell(`Not reopened: ${failures.join(", ")}`);
+  }
+
+  /** Copies are only left if JazzPad did not close properly. */
+  async #offerCopies() {
+    const copies = await this.ipc.lastCopies().catch(() => null);
+    if (!copies) return;
+    const { usable, damaged } = copies;
+    if (damaged.length > 0) {
+      this.#tell(`Some unsaved text could not be recovered. What is left of it: ${damaged.join(", ")}`);
+    }
+    if (usable.length === 0) return;
+    const answer = await this.#ask(
+      "Recover your unsaved text?",
+      "JazzPad did not close properly last time. Recovering does not change your files until you save them.",
+      [{ label: "Discard" }, { label: "Recover", isDefault: true, isCancel: true }],
+      usable.map(({ path }) => path ?? "A file that was never saved"),
+    );
+    const done: string[] = [];
+    for (const copy of usable) {
+      try {
+        if (answer === "Recover") await this.#recover(copy);
+        done.push(copy.id);
+      } catch (error) {
+        // The copy stays for the next start.
+        this.#tell(`Could not recover ${copy.path ?? "a file that was never saved"}: ${reasonOf(error)}`);
+      }
+    }
+    // The recovered tabs need copies of their own before the old ones go.
+    await this.recovery.update();
+    await this.ipc.discardCopies(done).catch(() => {});
+  }
+
+  /** Puts the text in the tab of its file, or in a new one. */
+  async #recover({ id, path, format, seen }: RecoveryCopy) {
+    const text = await this.ipc.loadCopy(id);
+    let file: OpenFile;
+    if (path === null) file = this.#untitled(this.files.filter(({ isBlank }) => !isBlank));
+    else {
+      try {
+        file = await this.#read(path);
+      } catch {
+        // The file is gone, or cannot be opened any more. The text is still good.
+        file = new OpenFile({ path, id: await this.ipc.identifyFile(path) }, { text: "", format });
+        file.isMissing = true;
+      }
+    }
+    file.recover(text, format, seen);
+    const wasBlank = this.file.isBlank;
+    if (!this.files.includes(file)) {
+      this.files = [...this.files.filter(({ isBlank }) => !isBlank), file];
+    }
+    if (wasBlank) this.file = file;
   }
 
   /** The tab of the file if it is open already, or a new one that is not shown yet. */

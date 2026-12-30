@@ -52,6 +52,16 @@ export type FileCheck =
   /** `unknown` for example while another program has it open. */
   | { state: "missing" | "unknown" };
 
+/** Everything about a recovery copy but its text. */
+export interface RecoveryCopy {
+  id: string;
+  /** `null` for a file that was never saved. */
+  path: string | null;
+  format: FileFormat;
+  /** The version of the file that the text is based on. */
+  seen: FileVersion | null;
+}
+
 /** The open tabs, without files that were never saved. */
 export interface Tabs {
   paths: string[];
@@ -80,6 +90,12 @@ export interface Ipc {
   /** The tabs of last time, as `rememberTabs` got them. */
   lastTabs(): Promise<Tabs>;
   rememberTabs(tabs: Tabs): Promise<void>;
+  /** Stores unsaved text, encoded as UTF-8, for the start after a crash. */
+  storeCopy(copy: RecoveryCopy, text: Uint8Array): Promise<void>;
+  /** The copies that no earlier JazzPad discarded, and the paths of damaged ones. */
+  lastCopies(): Promise<{ usable: RecoveryCopy[]; damaged: string[] }>;
+  loadCopy(id: string): Promise<string>;
+  discardCopies(ids: string[]): Promise<void>;
   /** Files dropped on the window, or given to JazzPad by Explorer or the command line. */
   onFilesArrive(open: (paths: string[]) => void): void;
   setTitle(title: string): void;

@@ -8,6 +8,7 @@ import {
   RangeValue,
   StateEffect,
   StateField,
+  type Text,
   type TransactionSpec,
 } from "@codemirror/state";
 import { changeBetween } from "./textChange";
@@ -170,25 +171,74 @@ export function replaceText(state: EditorState, text: string): TransactionSpec {
   };
 }
 
-export function textWithLineEndings(state: EditorState): string {
-  const { usual, unusual } = lineEndingsOf(state);
-  const { doc } = state;
-  const parts: string[] = [];
-  let lastPart = "";
-  const add = (part: string) => {
-    if (part === "") return;
-    // An edit can bring a lone "\r" and a "\n" together. They would read as one line break, so
-    // the second one becomes "\r\n". A file as it was opened never has this.
-    if (part.startsWith("\n") && lastPart.endsWith("\r")) parts.push("\r");
-    parts.push(part);
-    lastPart = part;
+/** A text and its line endings, as they were at some moment. */
+export interface Version {
+  readonly doc: Text;
+  readonly endings: LineEndings;
+}
+
+/** The longest piece that `piecesOf` gives, in characters. */
+const PIECE = 1 << 20;
+
+/** The text as it is on disk, in order. */
+function* piecesOf({ doc, endings: { usual, unusual } }: Version): Generator<string> {
+  let endsWithCr = false;
+  // An edit can bring a lone "\r" and a "\n" together. They would read as one line break, so the
+  // second one becomes "\r\n". A file as it was opened never has this.
+  const separate = (piece: string) => {
+    const whole = endsWithCr && piece.startsWith("\n") ? `\r${piece}` : piece;
+    endsWithCr = piece.endsWith("\r");
+    return whole;
   };
+  function* between(from: number, to: number) {
+    for (let start = from; start < to; start += PIECE) {
+      yield separate(doc.sliceString(start, Math.min(start + PIECE, to), usual));
+    }
+  }
   let pos = 0;
   for (const cursor = unusual.iter(); cursor.value; cursor.next()) {
-    add(doc.sliceString(pos, cursor.from, usual));
-    add(cursor.value.ending);
+    yield* between(pos, cursor.from);
+    yield separate(cursor.value.ending);
     pos = cursor.to;
   }
-  add(doc.sliceString(pos, doc.length, usual));
-  return parts.join("");
+  yield* between(pos, doc.length);
+}
+
+export function textWithLineEndings(version: Version): string {
+  return [...piecesOf(version)].join("");
+}
+
+/** The longest that `encodeText` keeps the window waiting, in milliseconds. */
+const SLICE_OF_TIME = 8;
+
+/** The text as UTF-8, made bit by bit, so that the user can type on meanwhile. */
+export async function encodeText(version: Version): Promise<Uint8Array> {
+  const encoder = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  let waiting = "";
+  let started = performance.now();
+  const encode = () => {
+    const part = encoder.encode(waiting);
+    parts.push(part);
+    length += part.length;
+    waiting = "";
+  };
+  for (const piece of piecesOf(version)) {
+    waiting += piece;
+    // The first half of a surrogate pair must wait for the second.
+    if (waiting.length < PIECE || /[\uD800-\uDBFF]$/.test(piece)) continue;
+    encode();
+    if (performance.now() - started < SLICE_OF_TIME) continue;
+    await new Promise((resolve) => setTimeout(resolve));
+    started = performance.now();
+  }
+  encode();
+  const bytes = new Uint8Array(length);
+  let filled = 0;
+  for (const part of parts) {
+    bytes.set(part, filled);
+    filled += part.length;
+  }
+  return bytes;
 }

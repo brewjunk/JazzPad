@@ -122,7 +122,7 @@ pub fn save_file(
     Ok(SaveOutcome::Saved { version })
 }
 
-fn replace_file(path: &Path, bytes: &[u8]) -> Result<Version, FileError> {
+pub fn replace_file(path: &Path, bytes: &[u8]) -> Result<Version, FileError> {
     let target = resolve_target(path)?;
     // Renaming would replace a read-only file, which writing to it never does.
     if fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {

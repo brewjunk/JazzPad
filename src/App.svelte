@@ -134,6 +134,11 @@
   });
 
   $effect(() => {
+    for (const { version, modified } of workspace.files) void [version, modified];
+    untrack(workspace.recovery.noteChange);
+  });
+
+  $effect(() => {
     // Again whenever these change.
     void workspace.tabs;
     void workspace.rememberTabs();

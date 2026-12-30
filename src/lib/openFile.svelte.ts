@@ -27,20 +27,15 @@ import {
   keepLineEndings,
   kindsOfLineEnding,
   type LineEnding,
-  type LineEndings,
   lineEndingsOf,
   replaceText,
   sameLineEndings,
   switchLineEndings,
   textWithLineEndings,
+  type Version,
 } from "./lineEndings";
 import { fileName } from "./paths";
 import { allMatches, firstMatch, highlightMatches, type Match, useQuery } from "./search";
-
-export interface Version {
-  readonly doc: Text;
-  readonly endings: LineEndings;
-}
 
 /** Where a file is on disk. */
 export interface Place {
@@ -51,6 +46,8 @@ export interface Place {
 
 /** One tab: the text of a file, and what is needed to save it as it was. */
 export class OpenFile {
+  /** For its recovery copy. */
+  readonly id = crypto.randomUUID();
   /** `null` until a new file is saved. */
   place = $state.raw<Place | null>(null);
   /** Changes only if the user lets a file be converted. */
@@ -147,7 +144,7 @@ export class OpenFile {
   }
 
   get contents(): FileContents {
-    return { text: textWithLineEndings(this.#state), format: this.format };
+    return { text: textWithLineEndings(this.version), format: this.format };
   }
 
   /** `version` is what was written, which may be older than what is in the editor now. */
@@ -166,6 +163,14 @@ export class OpenFile {
     this.#saved = this.version;
     this.format = format;
     this.#nowOnDisk(version);
+  }
+
+  /** Brings back unsaved text that was based on the version `seen`. */
+  recover(text: string, format: FileFormat, seen: FileVersion | null) {
+    this.#dispatch(replaceText(this.#state, text));
+    this.format = format;
+    // If the disk has another version by now, the next check finds out.
+    this.onDisk = seen ?? this.onDisk;
   }
 
   /** The user has decided against what another program wrote. */

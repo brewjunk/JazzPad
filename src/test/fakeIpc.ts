@@ -2,6 +2,7 @@ import {
   type FileContents,
   type FileVersion,
   type Ipc,
+  type RecoveryCopy,
   NEW_FILE_FORMAT,
   type Tabs,
   type Theme,
@@ -16,6 +17,8 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
   let arrive = (_paths: string[]) => {};
   let mayClose = async () => true;
   let toOpen: string[] = [];
+  const copies = new Map<string, { copy: RecoveryCopy; text: string }>();
+  const damaged: string[] = [];
   const links = new Map<string, string>();
   let toSave: string | null = null;
   const versionOf = ({ text, format }: FileContents): FileVersion => ({
@@ -32,6 +35,10 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     format: (path: string) => disk.get(path)?.format,
     /** What was open last time, and will be next time. */
     tabs: { paths: [], active: null } as Tabs,
+    /** Copies of unsaved text. They outlive a crash. */
+    copies,
+    /** Paths of recovery copies that cannot be read. */
+    damaged,
     /** Files dropped on the window, or given to a second JazzPad. */
     arrive: (...paths: string[]) => arrive(paths),
     /** The theme to start with next time. */
@@ -96,6 +103,18 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
       identifyFile: async (path) => links.get(path) ?? path.replaceAll("\\", "/").toLowerCase(),
       lastTabs: async (): Promise<Tabs> => fake.tabs,
       rememberTabs: async (tabs) => void (fake.tabs = tabs),
+      storeCopy: async (copy, text) =>
+        void copies.set(copy.id, { copy, text: new TextDecoder().decode(text) }),
+      lastCopies: async () => ({
+        usable: [...copies.values()].map(({ copy }) => copy),
+        damaged,
+      }),
+      loadCopy: async (id) => {
+        const found = copies.get(id);
+        if (!found) throw new Error("The file no longer exists.");
+        return found.text;
+      },
+      discardCopies: async (ids) => ids.forEach((id) => copies.delete(id)),
       onFilesArrive: (open) => void (arrive = open),
       setTitle: (title) => void (fake.title = title),
       setTheme: async (theme) => {
