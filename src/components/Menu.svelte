@@ -1,0 +1,64 @@
+<script lang="ts">
+  import type { Command } from "../lib/commands";
+
+  let { commands, onClosed }: { commands: Command[]; onClosed: () => void } = $props();
+  let isOpen = $state(false);
+  let root: HTMLDivElement;
+
+  function close() {
+    isOpen = false;
+    onClosed();
+  }
+
+  function moveOrClose(event: KeyboardEvent) {
+    if (!isOpen) return;
+    if (event.key === "Escape") close();
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const items = [...root.querySelectorAll<HTMLElement>("[role=menuitem]")];
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const current = items.indexOf(document.activeElement as HTMLElement);
+      const next = current < 0 ? (step > 0 ? 0 : -1) : (current + step) % items.length;
+      items.at(next)?.focus();
+    } else return;
+    event.preventDefault();
+  }
+</script>
+
+<svelte:window
+  onpointerdown={(event) => {
+    if (isOpen && !root.contains(event.target as Node)) isOpen = false;
+  }}
+/>
+
+<div bind:this={root} onkeydown={moveOrClose} role="presentation" class="relative">
+  <button
+    type="button"
+    aria-haspopup="menu"
+    aria-expanded={isOpen}
+    onclick={() => (isOpen = !isOpen)}
+    class="rounded-md px-2.5 py-1 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+  >
+    Menu
+  </button>
+  {#if isOpen}
+    <div
+      role="menu"
+      class="absolute top-full left-0 z-40 mt-1 w-56 rounded-lg border border-zinc-200 bg-white p-1 shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
+    >
+      {#each commands as { label, shortcut, run } (label)}
+        <button
+          type="button"
+          role="menuitem"
+          onclick={() => {
+            close();
+            run();
+          }}
+          class="flex w-full justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none dark:hover:bg-zinc-800 dark:focus:bg-zinc-800"
+        >
+          {label}
+          <kbd class="font-sans text-zinc-500 dark:text-zinc-400">{shortcut}</kbd>
+        </button>
+      {/each}
+    </div>
+  {/if}
+</div>

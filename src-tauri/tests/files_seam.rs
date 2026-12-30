@@ -1,0 +1,151 @@
+//! The file engine, tested on real files. Expected bytes are written out by hand.
+
+use jazzpad_lib::files::{open_file, save_file, FileErrorKind};
+use std::fs;
+use std::path::PathBuf;
+use tempfile::TempDir;
+
+fn file_with(bytes: &[u8]) -> (TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("note.txt");
+    fs::write(&path, bytes).unwrap();
+    (dir, path)
+}
+
+fn names_in(dir: &TempDir) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+fn set_readonly(path: &PathBuf, readonly: bool) {
+    let mut permissions = fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(readonly);
+    fs::set_permissions(path, permissions).unwrap();
+}
+
+#[test]
+fn an_unedited_file_is_saved_with_the_same_bytes() {
+    let samples: [&[u8]; 6] = [
+        b"",
+        b"one\r\ntwo\nthree\rfour  \r\n\r\n",
+        b"no final newline\t ",
+        "caf\u{e9} \u{1f408} \u{2028}\r\n".as_bytes(),
+        b"\xEF\xBB\xBFwith a BOM\r\n",
+        b"\xEF\xBB\xBF\xEF\xBB\xBFtwo BOMs",
+    ];
+    for bytes in samples {
+        let (_dir, path) = file_with(bytes);
+        let opened = open_file(&path).unwrap();
+        save_file(&path, &opened.text, opened.bom).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn the_byte_order_mark_is_not_part_of_the_text() {
+    let (_dir, path) = file_with(b"\xEF\xBB\xBFhello");
+    let opened = open_file(&path).unwrap();
+    assert_eq!(opened.text, b"hello");
+    assert!(opened.bom);
+}
+
+#[test]
+fn a_file_that_is_not_utf8_is_refused_with_a_reason() {
+    let (_dir, path) = file_with(b"caf\xE9");
+    let error = open_file(&path).unwrap_err();
+    assert_eq!(error.kind, FileErrorKind::NotUtf8);
+    assert!(error.message.contains("UTF-8"), "{}", error.message);
+}
+
+#[test]
+fn a_missing_file_and_a_folder_are_refused_with_a_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = open_file(&dir.path().join("gone.txt")).unwrap_err();
+    assert!(missing.message.contains("no longer exists"), "{}", missing.message);
+    let folder = open_file(dir.path()).unwrap_err();
+    assert!(folder.message.contains("folder"), "{}", folder.message);
+}
+
+#[test]
+fn a_new_file_is_created_and_leaves_nothing_else_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new.py");
+    save_file(&path, b"print(1)\r\n", false).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"print(1)\r\n");
+    assert_eq!(names_in(&dir), ["new.py"]);
+}
+
+#[test]
+fn a_read_only_file_opens_but_is_not_replaced() {
+    let (dir, path) = file_with(b"original");
+    set_readonly(&path, true);
+    assert_eq!(open_file(&path).unwrap().text, b"original");
+
+    let error = save_file(&path, b"changed", false).unwrap_err();
+
+    assert_eq!(error.kind, FileErrorKind::ReadOnly);
+    assert!(error.message.contains("read-only"), "{}", error.message);
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+    assert_eq!(names_in(&dir), ["note.txt"]);
+    set_readonly(&path, false);
+}
+
+#[test]
+fn saving_into_a_missing_folder_fails_without_creating_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("gone");
+    let error = save_file(&folder.join("a.txt"), b"text", false).unwrap_err();
+    assert!(error.message.contains("folder"), "{}", error.message);
+    assert!(!folder.exists());
+}
+
+#[cfg(windows)]
+mod windows {
+    use super::*;
+    use std::fs::OpenOptions;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::thread;
+    use std::time::Duration;
+
+    #[test]
+    fn a_short_lock_by_another_program_is_waited_out() {
+        let (_dir, path) = file_with(b"original");
+        let lock = OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let other_program = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            drop(lock);
+        });
+        save_file(&path, b"changed", false).unwrap();
+        other_program.join().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"changed");
+    }
+
+    #[test]
+    fn a_lasting_lock_fails_and_leaves_the_original_whole() {
+        let (dir, path) = file_with(b"original");
+        let lock = OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let error = save_file(&path, b"changed", false).unwrap_err();
+        assert!(error.message.contains("another program"), "{}", error.message);
+        drop(lock);
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(names_in(&dir), ["note.txt"]);
+    }
+
+    /// Windows only allows symbolic links in Developer Mode or as administrator.
+    #[test]
+    fn saving_through_a_symbolic_link_keeps_the_link() {
+        let (dir, target) = file_with(b"original");
+        let link = dir.path().join("link.txt");
+        if let Err(error) = std::os::windows::fs::symlink_file(&target, &link) {
+            eprintln!("SKIPPED: cannot create symbolic links here ({error})");
+            return;
+        }
+        save_file(&link, b"changed", false).unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read(&target).unwrap(), b"changed");
+    }
+}
