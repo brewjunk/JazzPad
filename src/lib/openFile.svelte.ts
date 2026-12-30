@@ -1,5 +1,6 @@
 import { Compartment, EditorState, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { untrack } from "svelte";
 import { editorSetup } from "./editorSetup";
 import type { FileContents } from "./ipc";
 import { languageOf } from "./languages";
@@ -10,6 +11,7 @@ import {
   sameLineEndings,
   textWithLineEndings,
 } from "./lineEndings";
+import { fileName } from "./paths";
 
 export interface Version {
   readonly doc: Text;
@@ -21,7 +23,7 @@ export class OpenFile {
   /** `null` until a new file is saved. */
   path = $state<string | null>(null);
   readonly bom: boolean;
-  readonly name = $derived(this.path?.split(/[\\/]/).pop() ?? "Untitled");
+  readonly name = $derived(this.path === null ? "Untitled" : fileName(this.path));
   #state = $state.raw() as EditorState;
   #saved = $state.raw() as Version;
   readonly modified = $derived.by(() => {
@@ -63,7 +65,8 @@ export class OpenFile {
   show(parent: HTMLElement): () => void {
     const view = new EditorView({
       parent,
-      state: this.#state,
+      // The editor changes this state itself, so a change must not make it start again.
+      state: untrack(() => this.#state),
       dispatchTransactions: (transactions, view) => {
         view.update(transactions);
         this.#state = view.state;

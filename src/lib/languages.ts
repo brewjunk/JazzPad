@@ -22,7 +22,7 @@ const json: Load = async () => {
 /** Files that CodeMirror's own list misses or gets wrong. The table is in `docs/SPEC.md`. */
 const OWN_RULES: [RegExp, Load][] = [
   [/\.jsonc$/, json],
-  [/^(?!nginx|extensions\.conf$).*\.conf$/, known("Properties files")],
+  [/^(?!nginx).*\.conf$/, known("Properties files")],
   [/\.(?:cfg|reg)$/, known("Properties files")],
   [/^\.env(?:\..+)?$|\.env$|^\.editorconfig$/, known("Properties files")],
   [/\.svelte$/, known("HTML")],

@@ -124,6 +124,27 @@ describe("opening and saving", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
+  it("keeps the same editor on screen while the user types", async () => {
+    await startWith("a");
+    const before = editor();
+    type("b");
+    select([1, 1]);
+    await Promise.resolve();
+    expect(editor()).toBe(before);
+  });
+
+  it("asks before replacing text typed while a slow file was opening", async () => {
+    const app = await startWith("a");
+    app.fake.pickToOpen("C:/Files/slow.txt");
+    const finishOpening = app.fake.openSlowly("C:/Files/slow.txt", "slow");
+    await app.user.keyboard("{Control>}o{/Control}");
+    type("b");
+    finishOpening();
+    await answer(app.user, "Cancel");
+    await noQuestion();
+    expect(shownText()).toBe("ba");
+  });
+
   it("marks unsaved changes until they are saved or undone", async () => {
     const app = await startWith("a");
     type("b");
@@ -186,6 +207,18 @@ describe("line endings", () => {
     expect(app.fake.text(NOTE)).toBe(original);
   });
 
+  it.each([
+    ["an Enter after a lone CR", "a\rb\nc\n", [2, 1], [2, 1], "{Enter}", "a\n\nb\nc\n"],
+    ["emptying a line after a lone CR", "a\rX\n\nc\n", [2, 1], [2, 2], "{Delete}", "a\n\n\nc\n"],
+  ] as const)("never merges two line breaks: %s", async (_, text, from, to, key, expected) => {
+    const app = await startWith(text);
+    select([...from], [...to]);
+    await app.user.keyboard(key);
+    expect(shownText()).toBe(expected);
+    await save(app);
+    expect(app.fake.text(NOTE)?.replace(/\r\n?/g, "\n")).toBe(expected);
+  });
+
   it("counts a changed line ending as an unsaved change", async () => {
     const app = await startWith("a\nb\r\nc\n");
     select([2, 2], [3, 1]);
@@ -240,7 +273,7 @@ describe("unsaved changes", () => {
     expect(await cancelled).toBe(false);
 
     app.fake.pickToSave(NOTE);
-    app.fake.fail(NOTE, "other", "The disk is full.");
+    app.fake.fail(NOTE, "The disk is full.");
     const failed = app.fake.closeWindow();
     await answer(app.user, "Save");
     expect(await question()).toHaveTextContent("The disk is full.");
@@ -270,7 +303,7 @@ describe("unsaved changes", () => {
 describe("failures", () => {
   it("says why a file cannot be opened, and keeps the current one", async () => {
     const app = await startWith("a");
-    app.fake.fail("C:/Files/old.txt", "notUtf8", "This file is not UTF-8 text.");
+    app.fake.fail("C:/Files/old.txt", "This file is not UTF-8 text.");
     app.fake.pickToOpen("C:/Files/old.txt");
     await app.user.keyboard("{Control>}o{/Control}");
     const message = await question();
@@ -285,7 +318,7 @@ describe("failures", () => {
   it("offers Save as when a file is read-only", async () => {
     const app = await startWith("a");
     type("b");
-    app.fake.fail(NOTE, "readOnly", "The file is read-only.");
+    app.fake.fail(NOTE, "The file is read-only.");
     app.fake.pickToSave("C:/Files/copy.txt");
     await app.user.keyboard("{Control>}s{/Control}");
     expect(await question()).toHaveTextContent("The file is read-only.");
@@ -333,6 +366,7 @@ describe("languages", () => {
     ["a.jsonc", "json"],
     ["a.conf", "properties"],
     ["nginx.conf", "nginx"],
+    ["extensions.conf", "properties"],
     ["a.cfg", "properties"],
     [".env", "properties"],
     [".env.local", "properties"],

@@ -1,6 +1,6 @@
 //! The file engine, tested on real files. Expected bytes are written out by hand.
 
-use jazzpad_lib::files::{open_file, save_file, FileErrorKind};
+use jazzpad_lib::files::{open_file, save_file};
 use std::fs;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -57,17 +57,16 @@ fn the_byte_order_mark_is_not_part_of_the_text() {
 fn a_file_that_is_not_utf8_is_refused_with_a_reason() {
     let (_dir, path) = file_with(b"caf\xE9");
     let error = open_file(&path).unwrap_err();
-    assert_eq!(error.kind, FileErrorKind::NotUtf8);
-    assert!(error.message.contains("UTF-8"), "{}", error.message);
+    assert!(error.0.contains("UTF-8"), "{}", error.0);
 }
 
 #[test]
 fn a_missing_file_and_a_folder_are_refused_with_a_reason() {
     let dir = tempfile::tempdir().unwrap();
     let missing = open_file(&dir.path().join("gone.txt")).unwrap_err();
-    assert!(missing.message.contains("no longer exists"), "{}", missing.message);
+    assert!(missing.0.contains("no longer exists"), "{}", missing.0);
     let folder = open_file(dir.path()).unwrap_err();
-    assert!(folder.message.contains("folder"), "{}", folder.message);
+    assert!(folder.0.contains("folder"), "{}", folder.0);
 }
 
 #[test]
@@ -87,8 +86,7 @@ fn a_read_only_file_opens_but_is_not_replaced() {
 
     let error = save_file(&path, b"changed", false).unwrap_err();
 
-    assert_eq!(error.kind, FileErrorKind::ReadOnly);
-    assert!(error.message.contains("read-only"), "{}", error.message);
+    assert!(error.0.contains("read-only"), "{}", error.0);
     assert_eq!(fs::read(&path).unwrap(), b"original");
     assert_eq!(names_in(&dir), ["note.txt"]);
     set_readonly(&path, false);
@@ -99,7 +97,7 @@ fn saving_into_a_missing_folder_fails_without_creating_it() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("gone");
     let error = save_file(&folder.join("a.txt"), b"text", false).unwrap_err();
-    assert!(error.message.contains("folder"), "{}", error.message);
+    assert!(error.0.contains("folder"), "{}", error.0);
     assert!(!folder.exists());
 }
 
@@ -107,7 +105,8 @@ fn saving_into_a_missing_folder_fails_without_creating_it() {
 mod windows {
     use super::*;
     use std::fs::OpenOptions;
-    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::process::Command;
     use std::thread;
     use std::time::Duration;
 
@@ -129,10 +128,37 @@ mod windows {
         let (dir, path) = file_with(b"original");
         let lock = OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
         let error = save_file(&path, b"changed", false).unwrap_err();
-        assert!(error.message.contains("another program"), "{}", error.message);
+        assert!(error.0.contains("another program"), "{}", error.0);
         drop(lock);
         assert_eq!(fs::read(&path).unwrap(), b"original");
         assert_eq!(names_in(&dir), ["note.txt"]);
+    }
+
+    #[test]
+    fn saving_keeps_what_windows_stores_beside_the_text() {
+        const HIDDEN: u32 = 2;
+        let (_dir, path) = file_with(b"original");
+        let stream = PathBuf::from(format!("{}:mark", path.display()));
+        fs::write(&stream, b"from elsewhere").unwrap();
+        let run = |program: &str, args: &[&str]| {
+            assert!(Command::new(program).args(args).arg(&path).status().unwrap().success());
+        };
+        run("attrib", &["+h"]);
+        // Everyone may read this file, which its folder does not say.
+        let grant = Command::new("icacls").arg(&path).args(["/grant", "*S-1-1-0:(R)"]).output();
+        assert!(grant.unwrap().status.success());
+        let permissions = || Command::new("icacls").arg(&path).output().unwrap().stdout;
+        let permissions_before = permissions();
+        let created = fs::metadata(&path).unwrap().creation_time();
+
+        save_file(&path, b"changed", false).unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), b"changed");
+        assert_eq!(fs::read(&stream).unwrap(), b"from elsewhere");
+        let metadata = fs::metadata(&path).unwrap();
+        assert_ne!(metadata.file_attributes() & HIDDEN, 0, "no longer hidden");
+        assert_eq!(metadata.creation_time(), created);
+        assert_eq!(permissions(), permissions_before);
     }
 
     /// Windows only allows symbolic links in Developer Mode or as administrator.

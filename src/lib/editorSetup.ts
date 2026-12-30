@@ -1,4 +1,4 @@
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { history, historyKeymap, indentWithTab, standardKeymap } from "@codemirror/commands";
 import {
   bracketMatching,
   HighlightStyle,
@@ -82,6 +82,8 @@ export const editorSetup: Extension = [
   EditorState.tabSize.of(4),
   syntaxHighlighting(colours),
   theme,
-  keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+  // Not CodeMirror's default shortcuts: the spec leaves them out, and the ones that move or delete
+  // whole lines would leave their line endings behind.
+  keymap.of([...standardKeymap, ...historyKeymap, indentWithTab]),
   EditorView.contentAttributes.of({ "aria-label": "Text editor" }),
 ];

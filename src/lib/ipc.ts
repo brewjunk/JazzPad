@@ -4,26 +4,14 @@ export interface FileContents {
   bom: boolean;
 }
 
-export type FileErrorKind = "notUtf8" | "readOnly" | "other";
-
-/** Why the file engine could not open or save a file. The message is meant for the user. */
-export class FileError extends Error {
-  constructor(
-    readonly kind: FileErrorKind,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 /** Everything the window needs from outside: the file engine, and Windows itself. */
 export interface Ipc {
   /** The path the user picked, or `null` if they cancelled. */
   pickFileToOpen(): Promise<string | null>;
   pickFileToSave(suggestedPath: string): Promise<string | null>;
-  /** Fails with a `FileError`. */
+  /** Fails with an `Error` whose message is meant for the user. */
   openFile(path: string): Promise<FileContents>;
-  /** Fails with a `FileError`. The file is then unchanged. */
+  /** Fails in the same way. The file is then unchanged. */
   saveFile(path: string, contents: FileContents): Promise<void>;
   setTitle(title: string): void;
   /** The window closes only if `mayClose` answers `true`. */

@@ -20,20 +20,11 @@ const LOCK_RETRY_DELAYS_MS: [u64; 5] = [10, 20, 40, 80, 160];
 const ACCESS_DENIED: i32 = 5;
 const SHARING_VIOLATION: i32 = 32;
 const LOCK_VIOLATION: i32 = 33;
+const UNABLE_TO_REMOVE_REPLACED: i32 = 1175;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum FileErrorKind {
-    NotUtf8,
-    ReadOnly,
-    Other,
-}
-
+/// Why a file could not be opened or saved, in words for the user.
 #[derive(Debug, Clone, Serialize)]
-pub struct FileError {
-    pub kind: FileErrorKind,
-    pub message: String,
-}
+pub struct FileError(pub String);
 
 #[derive(Debug)]
 pub struct OpenedFile {
@@ -42,38 +33,34 @@ pub struct OpenedFile {
     pub bom: bool,
 }
 
-impl FileError {
-    fn new(kind: FileErrorKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-        }
+impl From<&str> for FileError {
+    fn from(message: &str) -> Self {
+        Self(message.to_string())
     }
 }
 
 impl From<io::Error> for FileError {
     fn from(error: io::Error) -> Self {
-        let message = match error.raw_os_error() {
-            Some(SHARING_VIOLATION | LOCK_VIOLATION) if cfg!(windows) => {
-                "The file is in use by another program.".to_string()
+        match error.raw_os_error() {
+            Some(SHARING_VIOLATION | LOCK_VIOLATION | UNABLE_TO_REMOVE_REPLACED) if cfg!(windows) => {
+                "The file is in use by another program.".into()
             }
             _ => match error.kind() {
-                io::ErrorKind::NotFound => "The file no longer exists.".to_string(),
+                io::ErrorKind::NotFound => "The file no longer exists.".into(),
                 io::ErrorKind::PermissionDenied => {
                     "Windows denied access. The file may be protected, or in use by another program."
-                        .to_string()
+                        .into()
                 }
-                io::ErrorKind::StorageFull => "The disk is full.".to_string(),
-                _ => error.to_string(),
+                io::ErrorKind::StorageFull => "The disk is full.".into(),
+                _ => Self(error.to_string()),
             },
-        };
-        Self::new(FileErrorKind::Other, message)
+        }
     }
 }
 
 pub fn open_file(path: &Path) -> Result<OpenedFile, FileError> {
     if path.is_dir() {
-        return Err(FileError::new(FileErrorKind::Other, "This is a folder, not a file."));
+        return Err("This is a folder, not a file.".into());
     }
     let mut text = retry_while_locked(|| fs::read(path))?;
     let bom = text.starts_with(UTF8_BOM);
@@ -81,10 +68,7 @@ pub fn open_file(path: &Path) -> Result<OpenedFile, FileError> {
         text.drain(..UTF8_BOM.len());
     }
     if std::str::from_utf8(&text).is_err() {
-        return Err(FileError::new(
-            FileErrorKind::NotUtf8,
-            "This file is not UTF-8 text. JazzPad cannot open it yet without damaging it.",
-        ));
+        return Err("This file is not UTF-8 text. JazzPad cannot open it yet without damaging it.".into());
     }
     Ok(OpenedFile { text, bom })
 }
@@ -94,12 +78,14 @@ pub fn save_file(path: &Path, text: &[u8], bom: bool) -> Result<(), FileError> {
     let target = resolve_target(path)?;
     // Renaming would replace a read-only file, which writing to it never does.
     if fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {
-        return Err(FileError::new(FileErrorKind::ReadOnly, "The file is read-only."));
+        return Err("The file is read-only.".into());
     }
+    let is_new = !target.exists();
     let temporary = temporary_sibling(&target);
     let result = write_new_file(&temporary, text, bom)
-        .and_then(|()| retry_while_locked(|| fs::rename(&temporary, &target)));
-    if result.is_err() {
+        .and_then(|()| retry_while_locked(|| replace_with(&temporary, &target)));
+    // Without the original, the new version is the only copy left.
+    if result.is_err() && (is_new || target.exists()) {
         let _ = fs::remove_file(&temporary);
     }
     Ok(result?)
@@ -109,17 +95,11 @@ pub fn save_file(path: &Path, text: &[u8], bom: bool) -> Result<(), FileError> {
 fn resolve_target(path: &Path) -> Result<PathBuf, FileError> {
     match fs::symlink_metadata(path) {
         Ok(_) => fs::canonicalize(path).map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => FileError::new(
-                FileErrorKind::Other,
-                "This is a link to a file that no longer exists.",
-            ),
+            io::ErrorKind::NotFound => "This is a link to a file that no longer exists.".into(),
             _ => error.into(),
         }),
         Err(_) if path.parent().is_some_and(Path::is_dir) => Ok(path.to_path_buf()),
-        Err(_) => Err(FileError::new(
-            FileErrorKind::Other,
-            "The folder no longer exists.",
-        )),
+        Err(_) => Err("The folder no longer exists.".into()),
     }
 }
 
@@ -137,6 +117,49 @@ fn temporary_sibling(target: &Path) -> PathBuf {
         ".{name}.jazzpad-{}-{sequence}.tmp",
         std::process::id()
     ))
+}
+
+/// Moves the finished new version over `target`, which may not exist yet.
+#[cfg(windows)]
+fn replace_with(temporary: &Path, target: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        ReplaceFileW, REPLACEFILE_IGNORE_ACL_ERRORS, REPLACEFILE_IGNORE_MERGE_ERRORS,
+    };
+
+    if !target.exists() {
+        return fs::rename(temporary, target);
+    }
+    let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain([0]).collect() };
+    let (target_name, temporary_name) = (wide(target), wide(temporary));
+    // Unlike a rename, this keeps the attributes, permissions and other data that Windows stores
+    // with the file.
+    // SAFETY: both names end with a zero and outlive the call. The other pointers may be null.
+    let replaced = unsafe {
+        ReplaceFileW(
+            target_name.as_ptr(),
+            temporary_name.as_ptr(),
+            std::ptr::null(),
+            REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if replaced != 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    if is_transient_lock(&error) {
+        return Err(error);
+    }
+    // Some network drives cannot do this, and a failure halfway can leave only the new version,
+    // still under its temporary name. A rename is right for both.
+    fs::rename(temporary, target)
+}
+
+#[cfg(not(windows))]
+fn replace_with(temporary: &Path, target: &Path) -> io::Result<()> {
+    fs::rename(temporary, target)
 }
 
 fn write_new_file(path: &Path, text: &[u8], bom: bool) -> io::Result<()> {
@@ -165,6 +188,8 @@ fn is_transient_lock(error: &io::Error) -> bool {
     cfg!(windows)
         && matches!(
             error.raw_os_error(),
-            Some(ACCESS_DENIED | SHARING_VIOLATION | LOCK_VIOLATION)
+            Some(
+                ACCESS_DENIED | SHARING_VIOLATION | LOCK_VIOLATION | UNABLE_TO_REMOVE_REPLACED
+            )
         )
 }

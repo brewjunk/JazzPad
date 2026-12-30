@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { FileError, type FileErrorKind, type Ipc } from "./ipc";
+import type { Ipc } from "./ipc";
 
-/** The other side of `src-tauri/src/lib.rs`, which describes how the text travels as raw bytes. */
+/** The other side of `src-tauri/src/transfer.rs`, which describes how files travel as raw bytes. */
 const FILE_HEADER = "x-jazzpad-file";
 
 export function createTauriIpc(): Ipc {
@@ -12,7 +12,7 @@ export function createTauriIpc(): Ipc {
     pickFileToOpen: () => open({ multiple: false, directory: false }),
     pickFileToSave: (suggestedPath) => save({ defaultPath: suggestedPath }),
     async openFile(path) {
-      const frame = await invoke<ArrayBuffer>("open_file", { path }).catch(asFileError);
+      const frame = await invoke<ArrayBuffer>("open_file", { path }).catch(asError);
       const textStart = 4 + new DataView(frame).getUint32(0, true);
       const header = new TextDecoder().decode(new Uint8Array(frame, 4, textStart - 4));
       // The engine took the byte order mark off. Another one is part of the text.
@@ -24,7 +24,7 @@ export function createTauriIpc(): Ipc {
       const header = encodeURIComponent(JSON.stringify({ path, bom }));
       await invoke("save_file", new TextEncoder().encode(text), {
         headers: { [FILE_HEADER]: header },
-      }).catch(asFileError);
+      }).catch(asError);
     },
     setTitle: (title) => void appWindow.setTitle(title),
     onCloseRequested: (mayClose) =>
@@ -34,9 +34,7 @@ export function createTauriIpc(): Ipc {
   };
 }
 
-function asFileError(error: unknown): never {
-  if (typeof error === "object" && error !== null && "kind" in error && "message" in error) {
-    throw new FileError(error.kind as FileErrorKind, String(error.message));
-  }
-  throw new FileError("other", String(error));
+/** The file engine fails with only a message. */
+function asError(reason: unknown): never {
+  throw new Error(String(reason));
 }

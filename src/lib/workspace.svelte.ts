@@ -1,5 +1,6 @@
-import { FileError, type Ipc } from "./ipc";
+import type { Ipc } from "./ipc";
 import { OpenFile } from "./openFile.svelte";
+import { fileName } from "./paths";
 
 export interface Choice {
   label: string;
@@ -34,11 +35,13 @@ export class Workspace {
       if (!(await this.#mayLoseFile())) return;
       const path = await this.ipc.pickFileToOpen();
       if (path === null) return;
+      const before = this.file.version.doc;
       try {
-        this.file = new OpenFile(path, await this.ipc.openFile(path));
+        const opened = new OpenFile(path, await this.ipc.openFile(path));
+        // The user may have typed on while the file was being read.
+        if (this.file.version.doc === before || (await this.#mayLoseFile())) this.file = opened;
       } catch (error) {
-        const name = path.split(/[\\/]/).pop();
-        await this.#ask(`Could not open ${name}`, reasonOf(error), [
+        await this.#ask(`Could not open ${fileName(path)}`, reasonOf(error), [
           { label: "OK", isDefault: true, isCancel: true },
         ]);
       }
@@ -117,5 +120,5 @@ export class Workspace {
 }
 
 function reasonOf(error: unknown): string {
-  return error instanceof FileError ? error.message : `Something went wrong: ${String(error)}`;
+  return error instanceof Error ? error.message : String(error);
 }

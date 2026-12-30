@@ -121,11 +121,22 @@ export function sameLineEndings(a: LineEndings, b: LineEndings): boolean {
 export function textWithLineEndings(state: EditorState): string {
   const { usual, unusual } = lineEndingsOf(state);
   const { doc } = state;
-  let text = "";
+  const parts: string[] = [];
+  let lastPart = "";
+  const add = (part: string) => {
+    if (part === "") return;
+    // An edit can bring a lone "\r" and a "\n" together. They would read as one line break, so
+    // the second one becomes "\r\n". A file as it was opened never has this.
+    if (part.startsWith("\n") && lastPart.endsWith("\r")) parts.push("\r");
+    parts.push(part);
+    lastPart = part;
+  };
   let pos = 0;
   for (const cursor = unusual.iter(); cursor.value; cursor.next()) {
-    text += doc.sliceString(pos, cursor.from, usual) + cursor.value.ending;
+    add(doc.sliceString(pos, cursor.from, usual));
+    add(cursor.value.ending);
     pos = cursor.to;
   }
-  return text + doc.sliceString(pos, doc.length, usual);
+  add(doc.sliceString(pos, doc.length, usual));
+  return parts.join("");
 }
