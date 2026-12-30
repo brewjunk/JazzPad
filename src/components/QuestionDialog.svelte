@@ -28,7 +28,16 @@
   >
     <div class="px-5 py-4">
       <h2 id="question-title" class="text-sm font-semibold break-words">{question.title}</h2>
-      <p id="question-text" class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{question.text}</p>
+      <div id="question-text" class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+        <p>{question.text}</p>
+        {#if question.items}
+          <ul class="mt-2 max-h-60 list-disc space-y-1 overflow-y-auto pl-4 break-words">
+            {#each question.items as item, index (index)}
+              <li>{item}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
     </div>
     <div
       bind:this={buttons}

@@ -1,6 +1,6 @@
 //! The file engine, tested on real files. Expected bytes are written out by hand.
 
-use jazzpad_lib::files::{open_file, save_file};
+use jazzpad_lib::files::{identify, open_file, save_file};
 use std::fs;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -101,6 +101,16 @@ fn saving_into_a_missing_folder_fails_without_creating_it() {
     assert!(!folder.exists());
 }
 
+#[test]
+fn a_file_that_does_not_exist_yet_is_recognised_once_it_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new.txt");
+    let before = identify(&path);
+    save_file(&path, b"", false).unwrap();
+    assert_eq!(identify(&path), before);
+    assert_ne!(identify(&dir.path().join("other.txt")), before);
+}
+
 #[cfg(windows)]
 mod windows {
     use super::*;
@@ -161,6 +171,36 @@ mod windows {
         assert_eq!(permissions(), permissions_before);
     }
 
+    #[test]
+    fn every_way_to_write_a_path_leads_to_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("A long folder name");
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("A long file name.txt");
+        fs::write(&path, b"").unwrap();
+        let plain = path.to_str().unwrap().to_string();
+        let mut ways = vec![
+            plain.to_uppercase(),
+            plain.replace('\\', "/"),
+            format!(r"\\?\{plain}"),
+            format!(r"{}\..\A long folder name\.\A long file name.txt", folder.display()),
+        ];
+        let short = Command::new("cmd")
+            .args(["/d", "/c", "for", "%I", "in", "(*.txt)", "do", "@echo", "%~sI"])
+            .current_dir(&folder)
+            .output()
+            .unwrap();
+        let short = String::from_utf8_lossy(&short.stdout).trim().to_string();
+        if short.contains('~') {
+            ways.push(short);
+        } else {
+            eprintln!("SKIPPED: this drive has no short names ({short})");
+        }
+        for way in ways {
+            assert_eq!(identify(way.as_ref()), identify(&path), "{way}");
+        }
+    }
+
     /// Windows only allows symbolic links in Developer Mode or as administrator.
     #[test]
     fn saving_through_a_symbolic_link_keeps_the_link() {
@@ -170,6 +210,7 @@ mod windows {
             eprintln!("SKIPPED: cannot create symbolic links here ({error})");
             return;
         }
+        assert_eq!(identify(&link), identify(&target));
         save_file(&link, b"changed", false).unwrap();
         assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(fs::read(&target).unwrap(), b"changed");

@@ -73,6 +73,21 @@ pub fn open_file(path: &Path) -> Result<OpenedFile, FileError> {
     Ok(OpenedFile { text, bom })
 }
 
+/// The same answer for every path that leads to the same file, whatever its case, slashes, short
+/// (8.3) names, `\\?\` prefix or symbolic links. The file does not have to exist.
+pub fn identify(path: &Path) -> String {
+    let in_real_folder = || {
+        let path = std::path::absolute(path).ok()?;
+        Some(fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?))
+    };
+    fs::canonicalize(path)
+        .ok()
+        .or_else(in_real_folder)
+        .unwrap_or_else(|| path.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// Replaces the file only once the new version is fully on disk.
 pub fn save_file(path: &Path, text: &[u8], bom: bool) -> Result<(), FileError> {
     let target = resolve_target(path)?;

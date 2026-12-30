@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import App from "./App.svelte";
 import type { FileContents } from "./lib/ipc";
 import { createFakeIpc } from "./test/fakeIpc";
+import { useWindowsTheme } from "./test/theme";
 
 const NOTE = "C:/Files/note.txt";
 
@@ -44,6 +45,8 @@ function type(text: string) {
 }
 
 const shownText = () => view().state.doc.toString();
+const tabs = () => screen.getAllByRole("tab").map((tab) => tab.textContent?.trim());
+const activeTab = () => screen.getByRole("tab", { selected: true }).textContent?.trim();
 const question = () => screen.findByRole("alertdialog");
 const noQuestion = () =>
   waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
@@ -118,7 +121,16 @@ describe("opening and saving", () => {
     const app = await startWith("a");
     await app.user.click(screen.getByRole("button", { name: "Menu" }));
     const items = screen.getAllByRole("menuitem").map((item) => item.textContent?.trim());
-    expect(items).toEqual(["New Ctrl+N", "Open… Ctrl+O", "Save Ctrl+S", "Save as… Ctrl+Shift+S"]);
+    expect(items).toEqual([
+      "New Ctrl+N",
+      "Open… Ctrl+O",
+      "Save Ctrl+S",
+      "Save as… Ctrl+Shift+S",
+      "Close tab Ctrl+W",
+      "Next tab Ctrl+Tab",
+      "Previous tab Ctrl+Shift+Tab",
+      "Dark theme Ctrl+Shift+L",
+    ]);
     await app.user.click(screen.getByRole("menuitem", { name: /New/ }));
     await waitFor(() => expect(app.fake.title).toBe("Untitled - JazzPad"));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
@@ -133,16 +145,15 @@ describe("opening and saving", () => {
     expect(editor()).toBe(before);
   });
 
-  it("asks before replacing text typed while a slow file was opening", async () => {
-    const app = await startWith("a");
+  it("keeps text typed while a slow file was opening", async () => {
+    const app = start();
     app.fake.pickToOpen("C:/Files/slow.txt");
     const finishOpening = app.fake.openSlowly("C:/Files/slow.txt", "slow");
     await app.user.keyboard("{Control>}o{/Control}");
     type("b");
     finishOpening();
-    await answer(app.user, "Cancel");
-    await noQuestion();
-    expect(shownText()).toBe("ba");
+    await waitFor(() => expect(shownText()).toBe("slow"));
+    expect(tabs()).toEqual(["Untitled ●", "slow.txt"]);
   });
 
   it("marks unsaved changes until they are saved or undone", async () => {
@@ -229,39 +240,74 @@ describe("line endings", () => {
 });
 
 describe("unsaved changes", () => {
-  it.each(["New", "Open", "closing the window"])("asks before %s loses them", async (action) => {
-    const app = await startWith("a");
-    app.fake.pickToOpen(NOTE);
-    type("b");
-    let closed: Promise<boolean> | undefined;
-    const act = async () => {
-      if (action === "New") await app.user.keyboard("{Control>}n{/Control}");
-      else if (action === "Open") await app.user.keyboard("{Control>}o{/Control}");
-      else closed = app.fake.closeWindow();
-    };
+  /** Two files with changes, one without, and a new file with text. */
+  async function startWithUnsavedFiles() {
+    const app = start({ "C:/a.txt": "a", "C:/b.txt": "b", "C:/c.txt": "c" });
+    app.fake.pickToOpen("C:/a.txt", "C:/b.txt", "C:/c.txt");
+    await app.user.keyboard("{Control>}o{/Control}");
+    await waitFor(() => expect(tabs()).toHaveLength(3));
+    type("1");
+    await app.user.click(screen.getByRole("tab", { name: /a.txt/ }));
+    type("2");
+    await app.user.keyboard("{Control>}n{/Control}");
+    type("3");
+    await waitFor(() => expect(tabs()).toEqual(["a.txt ●", "b.txt", "c.txt ●", "Untitled ●"]));
+    return app;
+  }
 
-    await act();
-    expect(await question()).toHaveTextContent("note.txt");
+  it("lists them all in one warning before the window closes", async () => {
+    const app = await startWithUnsavedFiles();
+    await app.user.click(screen.getByRole("button", { name: "Close" }));
+    const warning = within(await question());
+    expect(warning.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "C:/a.txt",
+      "C:/c.txt",
+      "Untitled",
+    ]);
+    expect(warning.getAllByRole("button").map((button) => button.textContent?.trim())).toEqual([
+      "Don't save",
+      "Cancel",
+      "Save all",
+    ]);
     await answer(app.user, "Cancel");
-    await noQuestion();
-    expect(shownText()).toBe("ba");
-    if (closed) expect(await closed).toBe(false);
+    expect(await app.fake.closed).toBe(false);
+    expect(tabs()).toHaveLength(4);
 
-    await act();
+    const closed = app.fake.closeWindow();
     await answer(app.user, "Don't save");
-    await noQuestion();
-    if (closed) expect(await closed).toBe(true);
-    else await waitFor(() => expect(shownText()).toBe(action === "New" ? "" : "a"));
-    expect(app.fake.text(NOTE)).toBe("a");
+    expect(await closed).toBe(true);
+    expect(app.fake.saves).toBe(0);
   });
 
-  it("can save them on the way out", async () => {
-    const app = await startWith("a");
-    type("b");
+  it("can save them all on the way out", async () => {
+    const app = await startWithUnsavedFiles();
+    app.fake.pickToSave("C:/new.txt");
     const closed = app.fake.closeWindow();
-    await answer(app.user, "Save");
+    await answer(app.user, "Save all");
     expect(await closed).toBe(true);
-    expect(app.fake.text(NOTE)).toBe("ba");
+    const saved = ["C:/a.txt", "C:/b.txt", "C:/c.txt", "C:/new.txt"].map(app.fake.text);
+    expect(saved).toEqual(["2a", "b", "1c", "3"]);
+  });
+
+  it("asks before a changed tab closes", async () => {
+    const app = await startWithUnsavedFiles();
+    const closeC = () => app.user.click(screen.getByRole("button", { name: "Close c.txt" }));
+    await closeC();
+    expect(await question()).toHaveTextContent("Save changes to c.txt?");
+    // The file in question is on screen.
+    expect(shownText()).toBe("1c");
+    await answer(app.user, "Cancel");
+    expect(tabs()).toHaveLength(4);
+
+    await closeC();
+    await answer(app.user, "Don't save");
+    await waitFor(() => expect(tabs()).toEqual(["a.txt ●", "b.txt", "Untitled ●"]));
+    expect(app.fake.text("C:/c.txt")).toBe("c");
+
+    await app.user.click(screen.getByRole("button", { name: "Close a.txt" }));
+    await answer(app.user, "Save");
+    await waitFor(() => expect(tabs()).toEqual(["b.txt", "Untitled ●"]));
+    expect(app.fake.text("C:/a.txt")).toBe("2a");
   });
 
   it("keeps the window open when saving fails or is cancelled", async () => {
@@ -269,13 +315,13 @@ describe("unsaved changes", () => {
     type("b");
     app.fake.pickToSave(null);
     const cancelled = app.fake.closeWindow();
-    await answer(app.user, "Save");
+    await answer(app.user, "Save all");
     expect(await cancelled).toBe(false);
 
     app.fake.pickToSave(NOTE);
     app.fake.fail(NOTE, "The disk is full.");
     const failed = app.fake.closeWindow();
-    await answer(app.user, "Save");
+    await answer(app.user, "Save all");
     expect(await question()).toHaveTextContent("The disk is full.");
     await answer(app.user, "Cancel");
     expect(await failed).toBe(false);
@@ -290,17 +336,147 @@ describe("unsaved changes", () => {
   it("cancels with Esc, and keeps the shortcuts quiet while asking", async () => {
     const app = await startWith("a");
     type("b");
-    await app.user.keyboard("{Control>}n{/Control}");
+    await app.user.keyboard("{Control>}w{/Control}");
     await question();
-    await app.user.keyboard("{Control>}s{/Control}{Escape}");
+    await app.user.keyboard("{Control>}s{/Control}{Control>}n{/Control}{Escape}");
     await noQuestion();
     expect(app.fake.saves).toBe(0);
+    expect(tabs()).toHaveLength(1);
     expect(shownText()).toBe("ba");
     await waitFor(() => expect(editor()).toHaveFocus());
   });
 });
 
+describe("tabs", () => {
+  async function startWithFiles(...names: string[]) {
+    const paths = names.map((name) => `C:/${name}`);
+    const app = start(Object.fromEntries(paths.map((path) => [path, `text of ${path}`])));
+    app.fake.pickToOpen(...paths);
+    await app.user.keyboard("{Control>}o{/Control}");
+    await waitFor(() => expect(tabs()).toEqual(names));
+    return app;
+  }
+
+  it("keeps the text, undo history and cursor of each file", async () => {
+    const app = await startWithFiles("a.txt", "b.txt");
+    type("new ");
+    select([1, 3]);
+    await app.user.click(screen.getByRole("tab", { name: "a.txt" }));
+    expect(shownText()).toBe("text of C:/a.txt");
+    expect(editor()).toHaveFocus();
+    await app.user.keyboard("{Control>}z{/Control}");
+    expect(shownText()).toBe("text of C:/a.txt");
+
+    await app.user.click(screen.getByRole("tab", { name: /b.txt/ }));
+    expect(shownText()).toBe("new text of C:/b.txt");
+    expect(view().state.selection.main.head).toBe(2);
+    await app.user.keyboard("{Control>}z{/Control}");
+    expect(shownText()).toBe("text of C:/b.txt");
+  });
+
+  it("goes round with Ctrl+Tab and Ctrl+Shift+Tab", async () => {
+    const app = await startWithFiles("a.txt", "b.txt", "c.txt");
+    const visited = [activeTab()];
+    for (const keys of ["{Tab}", "{Tab}", "{Shift>}{Tab}{/Shift}", "{Shift>}{Tab}{/Shift}"]) {
+      await app.user.keyboard(`{Control>}${keys}{/Control}`);
+      visited.push(activeTab());
+    }
+    expect(visited).toEqual(["c.txt", "a.txt", "b.txt", "a.txt", "c.txt"]);
+    expect(shownText()).toBe("text of C:/c.txt");
+  });
+
+  it("closes with Ctrl+W or a middle click, and always leaves a document", async () => {
+    const app = await startWithFiles("a.txt", "b.txt", "c.txt");
+    const middleClick = (name: string) =>
+      app.user.pointer({ keys: "[MouseMiddle]", target: screen.getByRole("tab", { name }) });
+    await middleClick("a.txt");
+    await waitFor(() => expect(tabs()).toEqual(["b.txt", "c.txt"]));
+    expect(activeTab()).toBe("c.txt");
+    await app.user.keyboard("{Control>}w{/Control}");
+    await waitFor(() => expect(tabs()).toEqual(["b.txt"]));
+    expect(shownText()).toBe("text of C:/b.txt");
+    await app.user.keyboard("{Control>}w{/Control}");
+    await waitFor(() => expect(tabs()).toEqual(["Untitled"]));
+    expect(shownText()).toBe("");
+    expect(editor()).toHaveFocus();
+  });
+
+  it("shows the tab of a file that is already open, whatever its path looks like", async () => {
+    const app = await startWithFiles("a.txt", "b.txt");
+    type("unsaved ");
+    app.fake.link("D:/link.txt", "c:/b.txt");
+    for (const path of ["c:\\B.TXT", "D:/link.txt"]) {
+      await app.user.click(screen.getByRole("tab", { name: "a.txt" }));
+      app.fake.pickToOpen(path);
+      await app.user.keyboard("{Control>}o{/Control}");
+      await waitFor(() => expect(shownText()).toBe("unsaved text of C:/b.txt"));
+      expect(tabs()).toHaveLength(2);
+    }
+  });
+
+  it("does not save over a file that is open in another tab", async () => {
+    const app = await startWithFiles("a.txt", "b.txt");
+    app.fake.pickToSave("C:/A.txt");
+    await app.user.keyboard("{Control>}{Shift>}s{/Shift}{/Control}");
+    expect(await question()).toHaveTextContent("a.txt is open in another tab");
+    app.fake.pickToSave("C:/c.txt");
+    await answer(app.user, "Save as…");
+    await waitFor(() => expect(tabs()).toEqual(["a.txt", "c.txt"]));
+    expect(app.fake.text("C:/a.txt")).toBe("text of C:/a.txt");
+    expect(app.fake.text("C:/c.txt")).toBe("text of C:/b.txt");
+  });
+
+  it("tells new files apart", async () => {
+    const app = start();
+    await app.user.keyboard("{Control>}n{/Control}{Control>}n{/Control}");
+    await waitFor(() => expect(tabs()).toEqual(["Untitled", "Untitled 2", "Untitled 3"]));
+    await app.user.click(screen.getByRole("button", { name: "Close Untitled 2" }));
+    await app.user.keyboard("{Control>}n{/Control}");
+    await waitFor(() => expect(tabs()).toEqual(["Untitled", "Untitled 3", "Untitled 2"]));
+  });
+});
+
+describe("the window", () => {
+  it("has its own buttons", async () => {
+    const { fake, user } = start();
+    await user.click(screen.getByRole("button", { name: "Minimize" }));
+    await user.click(screen.getByRole("button", { name: "Maximize" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect([fake.minimized, fake.maximizeToggled, await fake.closed]).toEqual([1, 1, true]);
+  });
+
+  it("follows the theme of Windows until one is picked, which is remembered", async () => {
+    const { fake, user } = start();
+    const offers = async (name: string) => {
+      await user.click(screen.getByRole("button", { name: "Menu" }));
+      expect(screen.getByRole("menuitem", { name: /theme/ })).toHaveTextContent(name);
+      await user.keyboard("{Escape}");
+    };
+    await offers("Dark theme");
+    useWindowsTheme("dark");
+    await offers("Light theme");
+    expect(fake.rememberedTheme).toBeNull();
+    await user.keyboard("{Control>}{Shift>}l{/Shift}{/Control}");
+    expect(fake.rememberedTheme).toBe("light");
+    await offers("Dark theme");
+  });
+});
+
 describe("failures", () => {
+  it("opens what it can and lists the files it cannot open", async () => {
+    const app = start({ "C:/good.txt": "good" });
+    app.fake.fail("C:/locked.txt", "The file is in use by another program.");
+    app.fake.pickToOpen("C:/locked.txt", "C:/good.txt", "C:/gone.txt");
+    await app.user.keyboard("{Control>}o{/Control}");
+    const items = within(await question()).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "locked.txt: The file is in use by another program.",
+      "gone.txt: The file no longer exists.",
+    ]);
+    await answer(app.user, "OK");
+    expect(tabs()).toEqual(["good.txt"]);
+  });
+
   it("says why a file cannot be opened, and keeps the current one", async () => {
     const app = await startWith("a");
     app.fake.fail("C:/Files/old.txt", "This file is not UTF-8 text.");

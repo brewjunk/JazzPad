@@ -36,14 +36,17 @@
     aria-haspopup="menu"
     aria-expanded={isOpen}
     onclick={() => (isOpen = !isOpen)}
-    class="rounded-md px-2.5 py-1 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+    class={[
+      "rounded px-2.5 py-1 font-medium transition-colors",
+      isOpen ? "bg-zinc-200/90 dark:bg-zinc-800" : "hover:bg-zinc-200/70 dark:hover:bg-zinc-800",
+    ]}
   >
     Menu
   </button>
   {#if isOpen}
     <div
       role="menu"
-      class="absolute top-full left-0 z-40 mt-1 w-56 rounded-lg border border-zinc-200 bg-white p-1 shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
+      class="absolute top-full left-0 z-40 mt-1 w-56 rounded-md border border-zinc-200 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
     >
       {#each commands as { label, shortcut, run } (label)}
         <button
@@ -53,7 +56,7 @@
             close();
             run();
           }}
-          class="flex w-full justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none dark:hover:bg-zinc-800 dark:focus:bg-zinc-800"
+          class="flex w-full justify-between px-3 py-1.5 text-left hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none dark:hover:bg-zinc-800 dark:focus:bg-zinc-800"
         >
           {label}
           <kbd class="font-sans text-zinc-500 dark:text-zinc-400">{shortcut}</kbd>

@@ -1,5 +1,5 @@
-import type { Ipc } from "./ipc";
-import { OpenFile } from "./openFile.svelte";
+import type { Ipc, Theme } from "./ipc";
+import { OpenFile, type Place } from "./openFile.svelte";
 import { fileName } from "./paths";
 
 export interface Choice {
@@ -13,47 +13,69 @@ export interface Choice {
 export interface Question {
   title: string;
   text: string;
+  /** Shown as a list below the text. */
+  items?: string[];
   choices: Choice[];
   answer: (label: string) => void;
 }
 
-/** The open file, and everything that can happen to it. */
+const OK: Choice[] = [{ label: "OK", isDefault: true, isCancel: true }];
+
+/** The open files, and everything that can happen to them. */
 export class Workspace {
-  file = $state.raw(new OpenFile());
+  /** In the order of their tabs. There is always at least one. */
+  files = $state.raw([new OpenFile(null)]);
+  /** The one on screen. */
+  file = $state.raw(this.files[0]);
   question = $state.raw<Question | null>(null);
   #busy = false;
 
   constructor(private readonly ipc: Ipc) {}
 
-  newFile = () =>
-    this.#oneAtATime(async () => {
-      if (await this.#mayLoseFile()) this.file = new OpenFile();
-    });
+  newFile = () => this.#add(this.#untitled());
 
   open = () =>
     this.#oneAtATime(async () => {
-      if (!(await this.#mayLoseFile())) return;
-      const path = await this.ipc.pickFileToOpen();
-      if (path === null) return;
-      const before = this.file.version.doc;
-      try {
-        const opened = new OpenFile(path, await this.ipc.openFile(path));
-        // The user may have typed on while the file was being read.
-        if (this.file.version.doc === before || (await this.#mayLoseFile())) this.file = opened;
-      } catch (error) {
-        await this.#ask(`Could not open ${fileName(path)}`, reasonOf(error), [
-          { label: "OK", isDefault: true, isCancel: true },
-        ]);
-      }
+      await this.#open(await this.ipc.pickFilesToOpen());
     });
 
-  save = () => this.#oneAtATime(() => this.#save(this.file.path));
+  save = () => this.#oneAtATime(() => this.#save(this.file, this.file.place));
 
-  saveAs = () => this.#oneAtATime(() => this.#save(null));
+  saveAs = () => this.#oneAtATime(() => this.#save(this.file, null));
+
+  select = (file: OpenFile) => {
+    this.file = file;
+    // It may have been on screen already, while the click took the focus.
+    file.focus();
+  };
+
+  /** Goes `step` tabs to the right, and round at the ends. */
+  selectNext = (step: 1 | -1) => {
+    const { length } = this.files;
+    this.file = this.files[(this.files.indexOf(this.file) + step + length) % length];
+  };
+
+  close = (file: OpenFile) =>
+    this.#oneAtATime(async () => {
+      if (!(await this.#mayLose(file))) return;
+      const index = this.files.indexOf(file);
+      const left = this.files.filter((other) => other !== file);
+      this.files = left.length > 0 ? left : [this.#untitled(left)];
+      if (this.file === file) this.file = this.files[Math.min(index, this.files.length - 1)];
+    });
 
   /** Whether the window may close now. */
   mayClose = async (): Promise<boolean> =>
-    (await this.#oneAtATime(() => this.#mayLoseFile())) ?? false;
+    (await this.#oneAtATime(() => this.#mayLoseAll())) ?? false;
+
+  setTheme = (theme: Theme) =>
+    this.#oneAtATime(async () => {
+      try {
+        await this.ipc.setTheme(theme);
+      } catch (error) {
+        await this.#ask("Could not remember the theme", reasonOf(error), OK);
+      }
+    });
 
   /** Ignores a command while another one waits for an answer or for the disk. */
   async #oneAtATime<T>(command: () => Promise<T>): Promise<T | undefined> {
@@ -66,10 +88,59 @@ export class Workspace {
     }
   }
 
-  async #mayLoseFile(): Promise<boolean> {
-    if (!this.file.modified) return true;
+  #untitled(besides = this.files): OpenFile {
+    const taken = besides.filter(({ place }) => place === null).map(({ number }) => number);
+    let number = 1;
+    while (taken.includes(number)) number += 1;
+    return new OpenFile(null, undefined, number);
+  }
+
+  /** Shows `file` in a tab of its own, at the end. */
+  #add(file: OpenFile) {
+    this.files = [...this.files, file];
+    this.file = file;
+  }
+
+  #fileWith(id: string): OpenFile | undefined {
+    return this.files.find(({ place }) => place?.id === id);
+  }
+
+  /** Opens each path in a tab, and shows the last one. */
+  async #open(paths: string[]) {
+    const failures: { name: string; reason: string }[] = [];
+    for (const path of paths) {
+      try {
+        const id = await this.ipc.identifyFile(path);
+        const already = this.#fileWith(id);
+        if (already) {
+          this.file = already;
+          continue;
+        }
+        const opened = new OpenFile({ path, id }, await this.ipc.openFile(path));
+        // Looked at only now, because the user may have typed while the file was being read.
+        const { file } = this;
+        if (file.isBlank) {
+          this.files = this.files.map((other) => (other === file ? opened : other));
+          this.file = opened;
+        } else this.#add(opened);
+      } catch (error) {
+        failures.push({ name: fileName(path), reason: reasonOf(error) });
+      }
+    }
+    if (failures.length === 1) {
+      const [{ name, reason }] = failures;
+      await this.#ask(`Could not open ${name}`, reason, OK);
+    } else if (failures.length > 1) {
+      const items = failures.map(({ name, reason }) => `${name}: ${reason}`);
+      await this.#ask(`Could not open ${failures.length} files`, "", OK, items);
+    }
+  }
+
+  async #mayLose(file: OpenFile): Promise<boolean> {
+    if (!file.modified) return true;
+    this.file = file;
     const answer = await this.#ask(
-      `Save changes to ${this.file.name}?`,
+      `Save changes to ${file.name}?`,
       "You have changed this file since it was last saved.",
       [
         { label: "Don't save" },
@@ -79,36 +150,68 @@ export class Workspace {
     );
     if (answer === "Don't save") return true;
     // The user may have typed on while the file was being saved.
-    return answer === "Save" && (await this.#save(this.file.path)) && !this.file.modified;
+    return answer === "Save" && (await this.#save(file, file.place)) && !file.modified;
   }
 
-  /** Saves to `path`, or asks for one if it is `null`. Answers whether the file was saved. */
-  async #save(path: string | null): Promise<boolean> {
-    const { file } = this;
+  async #mayLoseAll(): Promise<boolean> {
+    const unsaved = this.files.filter(({ modified }) => modified);
+    if (unsaved.length === 0) return true;
+    const answer = await this.#ask(
+      "Save your changes before closing?",
+      unsaved.length === 1 ? "This file has unsaved changes:" : "These files have unsaved changes:",
+      [
+        { label: "Don't save" },
+        { label: "Cancel", isCancel: true },
+        { label: "Save all", isDefault: true },
+      ],
+      unsaved.map(({ place, name }) => place?.path ?? name),
+    );
+    if (answer === "Don't save") return true;
+    if (answer === "Cancel") return false;
+    for (const file of unsaved) {
+      // So that the user sees which file a question is about.
+      this.file = file;
+      if (!(await this.#save(file, file.place))) return false;
+    }
+    return !this.files.some(({ modified }) => modified);
+  }
+
+  /** Saves to `place`, or asks for one if it is `null`. Answers whether the file was saved. */
+  async #save(file: OpenFile, place: Place | null): Promise<boolean> {
     for (;;) {
-      path ??= await this.ipc.pickFileToSave(file.path ?? "Untitled.txt");
-      if (path === null) return false;
-      const { version, contents } = file;
+      let title = `Could not save ${file.name}`;
       try {
-        await this.ipc.saveFile(path, contents);
-        file.markSaved(path, version);
+        if (!place) {
+          const path = await this.ipc.pickFileToSave(file.place?.path ?? `${file.name}.txt`);
+          if (path === null) return false;
+          place = { path, id: await this.ipc.identifyFile(path) };
+          const other = this.#fileWith(place.id);
+          if (other && other !== file) {
+            title = `${other.name} is open in another tab`;
+            throw new Error("Close that tab first, or save under another name.");
+          }
+        }
+        const { version, contents } = file;
+        await this.ipc.saveFile(place.path, contents);
+        file.markSaved(place, version);
         return true;
       } catch (error) {
-        const answer = await this.#ask(`Could not save ${file.name}`, reasonOf(error), [
+        const answer = await this.#ask(title, reasonOf(error), [
           { label: "Cancel", isCancel: true },
           { label: "Save as…", isDefault: true },
         ]);
         if (answer === "Cancel") return false;
-        path = null;
+        place = null;
       }
     }
   }
 
-  #ask(title: string, text: string, choices: Choice[]): Promise<string> {
+  #ask(title: string, text: string, choices: Choice[], items?: string[]): Promise<string> {
     return new Promise((resolve) => {
       this.question = {
         title,
         text,
+        items,
         choices,
         answer: (label) => {
           this.question = null;

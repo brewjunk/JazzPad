@@ -9,7 +9,7 @@ const FILE_HEADER = "x-jazzpad-file";
 export function createTauriIpc(): Ipc {
   const appWindow = getCurrentWindow();
   return {
-    pickFileToOpen: () => open({ multiple: false, directory: false }),
+    pickFilesToOpen: async () => (await open({ multiple: true, directory: false })) ?? [],
     pickFileToSave: (suggestedPath) => save({ defaultPath: suggestedPath }),
     async openFile(path) {
       const frame = await invoke<ArrayBuffer>("open_file", { path }).catch(asError);
@@ -26,7 +26,12 @@ export function createTauriIpc(): Ipc {
         headers: { [FILE_HEADER]: header },
       }).catch(asError);
     },
+    identifyFile: (path) => invoke<string>("identify_file", { path }).catch(asError),
     setTitle: (title) => void appWindow.setTitle(title),
+    setTheme: (theme) => invoke<void>("set_theme", { theme }).catch(asError),
+    minimizeWindow: () => void appWindow.minimize(),
+    toggleMaximizeWindow: () => void appWindow.toggleMaximize(),
+    closeWindow: () => void appWindow.close(),
     onCloseRequested: (mayClose) =>
       void appWindow.onCloseRequested(async (event) => {
         if (!(await mayClose())) event.preventDefault();

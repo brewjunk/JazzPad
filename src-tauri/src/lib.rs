@@ -1,9 +1,12 @@
 pub mod files;
+pub mod settings;
 pub mod transfer;
 
 use files::FileError;
+use settings::{Settings, Theme};
 use std::path::PathBuf;
 use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::{AppHandle, Manager};
 use transfer::{opened_frame, SaveHeader, FILE_HEADER};
 
 /// Runs file work away from the UI thread, so that a slow disk never freezes the window.
@@ -35,10 +38,48 @@ async fn save_file(request: Request<'_>) -> Result<(), FileError> {
     run_blocking(move || files::save_file(&path, &text, bom)).await
 }
 
+#[tauri::command]
+async fn identify_file(path: PathBuf) -> Result<String, FileError> {
+    run_blocking(move || Ok(files::identify(&path))).await
+}
+
+/// Changes the theme of the window and everything in it, and remembers it.
+#[tauri::command]
+async fn set_theme(app: AppHandle, theme: Theme) -> Result<(), FileError> {
+    show_theme(&app, Some(theme));
+    let folder = data_folder(&app)?;
+    run_blocking(move || Settings { theme: Some(theme) }.save(&folder)).await
+}
+
+/// The web view reports this theme to the page as the one Windows uses.
+fn show_theme(app: &AppHandle, theme: Option<Theme>) {
+    app.set_theme(theme.map(|theme| match theme {
+        Theme::Light => tauri::Theme::Light,
+        Theme::Dark => tauri::Theme::Dark,
+    }));
+}
+
+fn data_folder(app: &AppHandle) -> Result<PathBuf, FileError> {
+    app.path()
+        .app_local_data_dir()
+        .map_err(|error| FileError(error.to_string()))
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![open_file, save_file])
+        .setup(|app| {
+            if let Ok(folder) = data_folder(app.handle()) {
+                show_theme(app.handle(), Settings::load(&folder).theme);
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            open_file,
+            save_file,
+            identify_file,
+            set_theme
+        ])
         .run(tauri::generate_context!())
         .expect("JazzPad could not start");
 }

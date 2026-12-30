@@ -1,4 +1,4 @@
-import { Compartment, EditorState, type Text } from "@codemirror/state";
+import { Compartment, EditorState, type StateEffect, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { untrack } from "svelte";
 import { editorSetup } from "./editorSetup";
@@ -18,12 +18,22 @@ export interface Version {
   readonly endings: LineEndings;
 }
 
-/** A file in the editor: its text, and what is needed to save it as it was. */
+/** Where a file is on disk. */
+export interface Place {
+  path: string;
+  /** The same for every path that leads to the file. */
+  id: string;
+}
+
+/** One tab: the text of a file, and what is needed to save it as it was. */
 export class OpenFile {
   /** `null` until a new file is saved. */
-  path = $state<string | null>(null);
+  place = $state.raw<Place | null>(null);
   readonly bom: boolean;
-  readonly name = $derived(this.path === null ? "Untitled" : fileName(this.path));
+  readonly name = $derived.by(() => {
+    if (this.place) return fileName(this.place.path);
+    return this.number === 1 ? "Untitled" : `Untitled ${this.number}`;
+  });
   #state = $state.raw() as EditorState;
   #saved = $state.raw() as Version;
   readonly modified = $derived.by(() => {
@@ -32,9 +42,16 @@ export class OpenFile {
   });
   #language = new Compartment();
   #view: EditorView | null = null;
+  /** Where the text was scrolled to when it was last on screen. */
+  #scroll: StateEffect<unknown> | undefined;
 
-  constructor(path: string | null = null, { text, bom }: FileContents = { text: "", bom: false }) {
-    this.path = path;
+  /** `number` tells files that were never saved apart. */
+  constructor(
+    place: Place | null,
+    { text, bom }: FileContents = { text: "", bom: false },
+    readonly number = 1,
+  ) {
+    this.place = place;
     this.bom = bom;
     this.#state = EditorState.create({
       doc: text,
@@ -42,6 +59,11 @@ export class OpenFile {
     });
     this.#saved = this.version;
     void this.#loadLanguage();
+  }
+
+  /** Whether nothing would be missed if another file took this tab. */
+  get isBlank(): boolean {
+    return this.place === null && this.version.doc.length === 0;
   }
 
   /** What is in the editor now. It stays the same while the user types on. */
@@ -54,10 +76,10 @@ export class OpenFile {
   }
 
   /** `version` is what was written, which may be older than what is in the editor now. */
-  markSaved(path: string, version: Version) {
+  markSaved(place: Place, version: Version) {
     this.#saved = version;
-    if (path === this.path) return;
-    this.path = path;
+    if (place === this.place) return;
+    this.place = place;
     void this.#loadLanguage();
   }
 
@@ -67,6 +89,7 @@ export class OpenFile {
       parent,
       // The editor changes this state itself, so a change must not make it start again.
       state: untrack(() => this.#state),
+      scrollTo: this.#scroll,
       dispatchTransactions: (transactions, view) => {
         view.update(transactions);
         this.#state = view.state;
@@ -75,6 +98,7 @@ export class OpenFile {
     this.#view = view;
     view.focus();
     return () => {
+      this.#scroll = view.scrollSnapshot();
       this.#view = null;
       view.destroy();
     };
@@ -85,11 +109,11 @@ export class OpenFile {
   }
 
   async #loadLanguage() {
-    const { path } = this;
-    const load = path === null ? null : languageOf(this.name);
+    const { place } = this;
+    const load = place === null ? null : languageOf(this.name);
     // Without its language a file is plain text, which is still fine to edit.
     const language = await load?.().catch(() => null);
-    if (path !== this.path) return;
+    if (place !== this.place) return;
     const effects = this.#language.reconfigure(language ?? []);
     if (this.#view) this.#view.dispatch({ effects });
     else this.#state = this.#state.update({ effects }).state;

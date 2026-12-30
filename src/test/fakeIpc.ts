@@ -1,4 +1,5 @@
-import type { FileContents, Ipc } from "../lib/ipc";
+import type { FileContents, Ipc, Theme } from "../lib/ipc";
+import { useWindowsTheme } from "./theme";
 
 /** Stands in for the file engine, with a disk in memory. */
 export function createFakeIpc(files: Record<string, string | FileContents> = {}) {
@@ -6,7 +7,8 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
   const failures = new Map<string, Error>();
   const slow = new Map<string, Promise<void>>();
   let mayClose = async () => true;
-  let toOpen: string | null = null;
+  let toOpen: string[] = [];
+  const links = new Map<string, string>();
   let toSave: string | null = null;
   const fake = {
     title: "",
@@ -15,9 +17,16 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     saves: 0,
     text: (path: string) => disk.get(path)?.text,
     bom: (path: string) => disk.get(path)?.bom,
-    pickToOpen: (path: string | null) => void (toOpen = path),
+    /** The theme to start with next time. */
+    rememberedTheme: null as Theme | null,
+    minimized: 0,
+    maximizeToggled: 0,
+    pickToOpen: (...paths: string[]) => void (toOpen = paths),
+    /** Makes `link` another path to the file at `path`. */
+    link: (link: string, path: string) => void links.set(link, path),
     pickToSave: (path: string | null) => void (toSave = path),
     fail: (path: string, message: string) => void failures.set(path, new Error(message)),
+    work: (path: string) => void failures.delete(path),
     /** Opening this file takes until the returned function is called. */
     openSlowly: (path: string, text: string) => {
       disk.set(path, { text, bom: false });
@@ -27,8 +36,10 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     },
     /** What clicking the X of the window does. The answer tells whether it closed. */
     closeWindow: () => mayClose(),
+    /** The same answer after JazzPad's own X was clicked. */
+    closed: undefined as Promise<boolean> | undefined,
     ipc: {
-      pickFileToOpen: async () => toOpen,
+      pickFilesToOpen: async () => toOpen,
       pickFileToSave: async (suggestedPath) => {
         fake.suggestedPaths.push(suggestedPath);
         return toSave;
@@ -47,7 +58,15 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
         fake.saves += 1;
         disk.set(path, { ...contents });
       },
+      identifyFile: async (path) => links.get(path) ?? path.replaceAll("\\", "/").toLowerCase(),
       setTitle: (title) => void (fake.title = title),
+      setTheme: async (theme) => {
+        useWindowsTheme(theme);
+        fake.rememberedTheme = theme;
+      },
+      minimizeWindow: () => void (fake.minimized += 1),
+      toggleMaximizeWindow: () => void (fake.maximizeToggled += 1),
+      closeWindow: () => void (fake.closed = mayClose()),
       onCloseRequested: (handler) => void (mayClose = handler),
     } satisfies Ipc,
   };
