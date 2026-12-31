@@ -81,7 +81,7 @@ CodeMirror's language list covers most file types. These need their own rule:
 | Files | Checked with |
 |---|---|
 | JSON, YAML, TOML, XML, JavaScript, TypeScript | An exact parser that comes with JazzPad |
-| Python, PowerShell | Python or Windows PowerShell on this PC, which only read the text |
+| Python, PowerShell | Python or Windows PowerShell on this PC, which only read the text, and do not look for the modules it names |
 | HTML, CSS, SCSS, Rust, PHP | The parser that colours the text. The panel says that this is a rough check |
 
 Other languages cannot be checked. C, C++, Go and Java are left out because their colouring parsers call a fifth or more of correct files wrong.

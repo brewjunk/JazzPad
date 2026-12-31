@@ -8,7 +8,7 @@ Fixes go into the newest version. Older versions do not get updates, and JazzPad
 
 ## How JazzPad protects you
 
-- **It never runs your files.** Opening, colouring and checking a script only read it. For Python and PowerShell, Check passes the text to the program on your PC that knows the language, which reads it without running it. Python is started apart from your own settings and folders, and PowerShell without your profile.
+- **It never runs your files.** Opening, colouring and checking a script only read it. For Python and PowerShell, Check passes the text to the program on your PC that knows the language, which reads it without running it. Python is started apart from your own settings and folders, and PowerShell without your profile. PowerShell does not get to see which modules a script names, because it would look for them, even on another computer.
 - **Scripts stay scripts.** JazzPad does not become the default for `.bat`, `.cmd`, `.vbs` and `.reg` files, and does not change what a double-click on them does.
 - **Your files stay whole.** A file is opened only if it can be written back exactly as it was. When saving, the new version is written in full before it takes the place of the old one, so a crash or a full disk does not leave half a file. A file that another program has changed is not overwritten without asking.
 - **It has no internet connection of its own.** There is no code that connects to anything, and the window is not allowed to load anything from the internet. The only web pages that JazzPad can open are its own two on GitHub, in your browser.
@@ -23,12 +23,16 @@ Fixes go into the newest version. Older versions do not get updates, and JazzPad
 - **Python** is the one that Windows finds under the name `python`. If something harmful has taken that name on your PC, Check would start it.
 - JazzPad is a small project. It has automated tests, but no outside security review.
 
+## Fixed problems
+
+- **1.0.1:** in 1.0.0, Check on a PowerShell file from someone else could make Windows contact a computer that the file names, and possibly try to sign in there. Opening such a file did not. If you have 1.0.0, please install the newest version.
+
 ## Checking a download
 
 Each [release](https://github.com/brewjunk/JazzPad/releases) lists the SHA-256 checksums of its installers. In PowerShell, compare yours:
 
 ```powershell
-Get-FileHash .\JazzPad_1.0.0_x64-setup.exe
+Get-FileHash .\JazzPad_1.0.1_x64-setup.exe
 ```
 
 If it differs, do not run the file, and download it again from the releases page.

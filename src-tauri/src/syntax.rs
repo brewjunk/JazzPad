@@ -45,17 +45,23 @@ except ValueError as error:
 sys.stdout.buffer.write(json.dumps(found).encode('utf-8'))
 ";
 
-/// The parser would load what `using module` and `using assembly` name, so it does not get to see
-/// them. Types that come from there are then unknown, which says nothing about the syntax.
+/// The parser looks for what `using module`, `using assembly` and a `Configuration` name, even on
+/// another computer, where Windows may then try to sign in. So it does not get to see them. The
+/// usual lines become comments. For every other way to write them, the words themselves change, also
+/// where they mean something else: a name of the same length leaves the syntax and the positions as
+/// they are. Types that come from there are then unknown, which says nothing about the syntax.
 const POWERSHELL: &str = r"
 $ErrorActionPreference = 'Stop'
 $reader = New-Object IO.StreamReader([Console]::OpenStandardInput(), (New-Object Text.UTF8Encoding $false))
 $text = $reader.ReadToEnd()
 $text = [regex]::Replace($text, '(?im)^[ \t]*using[ \t]+(module|assembly)\b[^\n]*', { param($m) '#' + (' ' * ($m.Length - 1)) })
+$anyCase = [Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant'
+$text = [regex]::Replace($text, 'using(?![ \t]+namespace\b)', 'uzing', $anyCase)
+$text = [regex]::Replace($text, 'configuration', 'configuratiom', $anyCase)
 $tokens = $null; $errors = $null
 [void][Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
 $found = @($errors | Where-Object { $_.ErrorId -ne 'TypeNotFound' } | Select-Object -First 100 | ForEach-Object {
-  [pscustomobject]@{ from = $_.Extent.StartOffset; to = $_.Extent.EndOffset; message = [string]$_.Message } })
+  [pscustomobject]@{ from = $_.Extent.StartOffset; to = $_.Extent.EndOffset; message = $_.Message -replace 'uzing', 'using' -replace 'configuratiom', 'configuration' } })
 $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -InputObject $found))
 [Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)
 ";
