@@ -1,8 +1,9 @@
 ; Registers the file types from the table in docs/SPEC.md, for the current user only.
 ;
-; Nothing here changes what a file opens with. Types that JazzPad may open by default get a ProgID
+; Installing does not change what a file opens with. Types that JazzPad may open by default get a ProgID
 ; and are listed under Capabilities, which makes them appear on JazzPad's page in Windows settings,
-; where the user confirms them. The others only get an entry under "Open with".
+; where the user confirms them. "Make default" in JazzPad reads them there too, and takes those that
+; Windows lets it take (src/defaults.rs). The others only get an entry under "Open with".
 
 !define CAPABILITIES "Software\${PRODUCTNAME}\Capabilities"
 !define APPLICATION "Software\Classes\Applications\${MAINBINARYNAME}.exe"
@@ -69,8 +70,17 @@
   WriteRegStr SHCTX "${CAPABILITIES}\FileAssociations" "${EXTENSION}" "JazzPad.${KIND}"
 !macroend
 
-; Keys that are empty afterwards were most likely made by JazzPad.
+; Puts back what "Make default" replaced. Keys that are empty afterwards were most likely made by JazzPad.
 !macro RemoveDefaultType EXTENSION KIND
+  ReadRegStr $0 SHCTX "Software\Classes\${EXTENSION}" ""
+  ${If} $0 == "JazzPad.${KIND}"
+    ReadRegStr $0 SHCTX "Software\${PRODUCTNAME}\Earlier" "${EXTENSION}"
+    ${If} $0 == ""
+      DeleteRegValue SHCTX "Software\Classes\${EXTENSION}" ""
+    ${Else}
+      WriteRegStr SHCTX "Software\Classes\${EXTENSION}" "" "$0"
+    ${EndIf}
+  ${EndIf}
   DeleteRegValue SHCTX "Software\Classes\${EXTENSION}\OpenWithProgids" "JazzPad.${KIND}"
   DeleteRegKey /ifempty SHCTX "Software\Classes\${EXTENSION}\OpenWithProgids"
   DeleteRegKey /ifempty SHCTX "Software\Classes\${EXTENSION}"
@@ -85,6 +95,21 @@
   DeleteRegKey SHCTX "Software\Classes\${EXTENSION}\OpenWithList\${MAINBINARYNAME}.exe"
   DeleteRegKey /ifempty SHCTX "Software\Classes\${EXTENSION}\OpenWithList"
   DeleteRegKey /ifempty SHCTX "Software\Classes\${EXTENSION}"
+!macroend
+
+; "JazzPad File" in the New menu of Explorer, which needs a type of its own for that. JazzPad creates
+; a file without this extension.
+!macro AddNewMenu
+  WriteRegStr SHCTX "Software\Classes\JazzPad.new" "" "JazzPad File"
+  WriteRegStr SHCTX "Software\Classes\JazzPad.new\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+  WriteRegStr SHCTX "Software\Classes\JazzPad.new\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
+  WriteRegStr SHCTX "Software\Classes\.jazzpad" "" "JazzPad.new"
+  WriteRegStr SHCTX "Software\Classes\.jazzpad\ShellNew" "Command" '"$INSTDIR\${MAINBINARYNAME}.exe" --new "%1"'
+!macroend
+
+!macro RemoveNewMenu
+  DeleteRegKey SHCTX "Software\Classes\.jazzpad"
+  DeleteRegKey SHCTX "Software\Classes\JazzPad.new"
 !macroend
 
 ; Explorer reads icons and types again.
@@ -106,6 +131,7 @@
   WriteRegStr SHCTX "${APPLICATION}" "FriendlyAppName" "${PRODUCTNAME}"
   WriteRegStr SHCTX "${APPLICATION}\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
   !insertmacro EachOpenWithType AddOpenWithType
+  !insertmacro AddNewMenu
 
   !insertmacro TellExplorer
 !macroend
@@ -113,6 +139,8 @@
 !macro NSIS_HOOK_POSTUNINSTALL
   !insertmacro EachDefaultType RemoveDefaultType
   !insertmacro EachOpenWithType RemoveOpenWithType
+  !insertmacro RemoveNewMenu
+  DeleteRegKey SHCTX "Software\${PRODUCTNAME}\Earlier"
   DeleteRegKey SHCTX "Software\Classes\JazzPad.txt"
   DeleteRegKey SHCTX "Software\Classes\JazzPad.log"
   DeleteRegKey SHCTX "Software\Classes\JazzPad.code"

@@ -126,6 +126,16 @@ pub fn identify(path: &Path) -> String {
         .into_owned()
 }
 
+/// Removes a file that JazzPad created for Explorer, once its text has a name. One that got any
+/// contents stays.
+pub fn remove_empty_file(path: &Path) -> Result<(), FileError> {
+    let is_empty = std::fs::metadata(path).is_ok_and(|file| file.is_file() && file.len() == 0);
+    if is_empty {
+        std::fs::remove_file(path).map_err(|error| FileError(error.to_string()))?;
+    }
+    Ok(())
+}
+
 /// Replaces the file only once the new version is fully on disk. With `seen`, it replaces only that
 /// version of the file.
 pub fn save_file(

@@ -44,12 +44,17 @@ export interface Place {
   id: string;
 }
 
+/** The name that `src-tauri/src/launch.rs` gives a file from the New menu of Explorer. */
+const UNTITLED = /^Untitled(?: \(\d+\))?$/;
+
 /** One tab: the text of a file, and what is needed to save it as it was. */
 export class OpenFile {
   /** For its recovery copy. */
   readonly id = crypto.randomUUID();
   /** `null` until a new file is saved. */
   place = $state.raw<Place | null>(null);
+  /** An empty file from the New menu of Explorer, which gets its real name when it is saved. */
+  isUnnamed = $state(false);
   /** Changes only if the user lets a file be converted. */
   format = $state.raw(NEW_FILE_FORMAT);
   readonly name = $derived.by(() => {
@@ -83,7 +88,7 @@ export class OpenFile {
   #pickedWrap = $state.raw<boolean>();
   /** Whether long lines go on below. New files are saved as `.txt` unless the user decides. */
   readonly wraps: boolean = $derived(
-    this.#pickedWrap ?? (this.place === null || /\.(?:txt|log)$/i.test(this.name)),
+    this.#pickedWrap ?? (this.place === null || this.isUnnamed || /\.(?:txt|log)$/i.test(this.name)),
   );
   /** Counted from 1. */
   readonly cursor = $derived.by(() => {
@@ -120,6 +125,7 @@ export class OpenFile {
     this.place = place;
     this.format = format;
     this.onDisk = version ?? null;
+    this.isUnnamed = place !== null && UNTITLED.test(fileName(place.path)) && version?.length === 0;
     this.#state = EditorState.create({
       doc: text,
       extensions: [
@@ -152,6 +158,7 @@ export class OpenFile {
     this.#saved = version;
     this.format = format;
     this.#nowOnDisk(onDisk);
+    this.isUnnamed = false;
     if (place === this.place) return;
     this.place = place;
     this.#followName();
@@ -160,6 +167,7 @@ export class OpenFile {
   /** Takes over what another program wrote. Undo brings the text from before back. */
   reload({ text, format, version }: OpenedFile) {
     this.#dispatch(replaceText(this.#state, text));
+    this.isUnnamed &&= version.length === 0;
     this.#saved = this.version;
     this.format = format;
     this.#nowOnDisk(version);

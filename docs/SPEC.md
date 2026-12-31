@@ -44,7 +44,11 @@ The sources are in `icons/`. `python icons/build.py` renders them into `src-taur
 
 ## File types
 
-A "Make default" button opens Windows settings, where the user confirms the types. Windows does not let an app replace a chosen default by itself.
+"Make default" in the Help menu makes JazzPad the default with one click for every type that has no chosen program yet. Windows does not let an app replace a chosen one, so JazzPad lists those types and offers to open its page in Windows settings, where the user changes them. Uninstalling puts the earlier defaults back.
+
+The New menu of Explorer has "JazzPad File", with JazzPad's icon. It creates an empty file called `Untitled` in that folder and opens it. The first save asks for a name and a file type, and the file goes by that name from then on.
+
+The save dialog lists the file types. The one picked there adds its extension to the name. The list starts with the type of the file, or for a new file with that of the language picked for it.
 
 | Files | JazzPad |
 |---|---|
@@ -92,7 +96,7 @@ Windows only, for personal use: a normal installer, no Microsoft Store package. 
 
 ## Tickets
 
-The work is split into 12 tickets. A ticket can start once the ones it waits for are done. GitHub holds the working copy, under [issue #1](https://github.com/brewjunk/JazzPad/issues/1), which also has the user stories and the technical and testing decisions. If a review changes a ticket, change it in both places.
+The work is split into 13 tickets. A ticket can start once the ones it waits for are done. GitHub holds the working copy, under [issue #1](https://github.com/brewjunk/JazzPad/issues/1), which also has the user stories and the technical and testing decisions. If a review changes a ticket, change it in both places.
 
 | Ticket | Waits for |
 |---|---|
@@ -108,6 +112,7 @@ The work is split into 12 tickets. A ticket can start once the ones it waits for
 | [#11](https://github.com/brewjunk/JazzPad/issues/11) Large files | #3, #4 |
 | [#12](https://github.com/brewjunk/JazzPad/issues/12) Installer, file types and "Make default" | #5 |
 | [#13](https://github.com/brewjunk/JazzPad/issues/13) Menus, Diff switch and Help | #8, #12 |
+| [#14](https://github.com/brewjunk/JazzPad/issues/14) One-click default, JazzPad File in the New menu, and file types when saving | #12, #13 |
 
 ### #2: Open, edit and save one file safely
 
@@ -275,3 +280,13 @@ I find every command quickly in short menus, compare two tabs with a switch, and
 - [ ] Diff is an animated switch at the right of the title bar; it shows a Left and a Right box and the open tabs, and none is picked for me
 - [ ] Help has a quick guide with every shortcut and a few tips
 - [ ] "About JazzPad" shows the version and links to GitHub
+
+### #14: One-click default, JazzPad File in the New menu, and file types when saving
+
+I make JazzPad the default with one click, create a JazzPad file from Explorer's New menu, and pick the file type when I save.
+
+- [ ] "Make default" takes every file type that has no chosen program yet, lists the ones that Windows protects, and offers to open JazzPad's page in Windows settings for those
+- [ ] Uninstalling puts the earlier defaults back
+- [ ] Explorer's New menu has "JazzPad File" with JazzPad's icon; it creates an empty `Untitled` in that folder and opens it
+- [ ] The first save of that file asks for a name and type, and the empty `Untitled` goes away
+- [ ] The save dialog lists the file types, starts with the one that fits, and adds the extension of the one picked; "All files" adds none

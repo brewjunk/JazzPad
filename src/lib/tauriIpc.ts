@@ -22,7 +22,7 @@ export function createTauriIpc(): Ipc {
   const appWindow = getCurrentWindow();
   return {
     pickFilesToOpen: async () => (await open({ multiple: true, directory: false })) ?? [],
-    pickFileToSave: (suggestedPath) => save({ defaultPath: suggestedPath }),
+    pickFileToSave: (suggestedPath, types) => save({ defaultPath: suggestedPath, filters: types }),
     async openFile(path) {
       const frame = await invoke<ArrayBuffer>("open_file", { path }).catch(asError);
       const textStart = 4 + new DataView(frame).getUint32(0, true);
@@ -36,6 +36,7 @@ export function createTauriIpc(): Ipc {
         headers: { [FILE_HEADER]: header },
       }).catch(asError);
     },
+    removeEmptyFile: (path) => invoke<void>("remove_empty_file", { path }).catch(asError),
     checkFiles: (files) => invoke<FileCheck[]>("check_files", { files }).catch(asError),
     identifyFile: (path) => invoke<string>("identify_file", { path }).catch(asError),
     lastTabs: () => invoke<Tabs>("last_tabs").catch(asError),
@@ -79,6 +80,7 @@ export function createTauriIpc(): Ipc {
     },
     setTitle: (title) => void appWindow.setTitle(title),
     setTheme: (theme) => invoke<void>("set_theme", { theme }).catch(asError),
+    makeDefault: () => invoke<{ total: number; left: string[] }>("make_default").catch(asError),
     openDefaultApps: () => invoke<void>("open_default_apps").catch(asError),
     openWebPage: (page) => invoke<void>("open_web_page", { page }).catch(asError),
     minimizeWindow: () => void appWindow.minimize(),

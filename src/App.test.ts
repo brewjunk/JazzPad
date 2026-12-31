@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import App from "./App.svelte";
-import { activeTab, answer, editor, question, shownText, start, tabs, type } from "./test/app";
+import { activeTab, answer, editor, noQuestion, question, shownText, start, tabs, type } from "./test/app";
 import { createFakeIpc } from "./test/fakeIpc";
 import { useWindowsTheme } from "./test/theme";
 
@@ -125,10 +125,22 @@ describe("opening from Windows", () => {
 });
 
 describe("the window", () => {
-  it("opens Windows settings to make JazzPad the default app", async () => {
+  it("becomes the default app, and offers Windows settings only for what is left", async () => {
     const { fake, user } = start();
-    await user.click(screen.getByRole("button", { name: "Help" }));
-    await user.click(screen.getByRole("menuitem", { name: /Make default/ }));
+    const makeDefault = async () => {
+      await user.click(screen.getByRole("button", { name: "Help" }));
+      await user.click(screen.getByRole("menuitem", { name: /Make default/ }));
+    };
+    await makeDefault();
+    expect(await question()).toHaveTextContent("It opens all 39 of its file types.");
+    await answer(user, "OK");
+    await noQuestion();
+    expect(fake.defaultAppsOpened).toBe(0);
+    fake.protectedTypes.push(".csv", ".txt");
+    await makeDefault();
+    expect(await question()).toHaveTextContent("JazzPad opens 37 of its 39 file types");
+    expect(await question()).toHaveTextContent(".csv .txt");
+    await answer(user, "Open settings");
     await waitFor(() => expect(fake.defaultAppsOpened).toBe(1));
   });
 

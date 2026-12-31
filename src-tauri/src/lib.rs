@@ -1,3 +1,4 @@
+pub mod defaults;
 pub mod encoding;
 pub mod files;
 pub mod launch;
@@ -7,8 +8,9 @@ pub mod settings;
 pub mod transfer;
 pub mod version;
 
+use defaults::Defaults;
 use files::{FileError, SaveOutcome};
-use launch::{files_in, WaitingFiles};
+use launch::{create_new_file, files_in, new_file_in, WaitingFiles};
 use outside::WebPage;
 use recovery::{Copies, CopyHeader, PartHeader, PART_HEADER};
 use settings::{Remembered, Settings, Tabs, Theme};
@@ -16,6 +18,7 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use transfer::{opened_frame, SaveHeader, FILE_HEADER};
 use version::{Check, Version};
 
@@ -46,6 +49,11 @@ async fn save_file(request: Request<'_>) -> Result<SaveOutcome, FileError> {
         .ok_or("The file name did not arrive.")?;
     let SaveHeader { path, format, seen } = SaveHeader::parse(header.as_bytes())?;
     run_blocking(move || files::save_file(&path, &text, format, seen.as_ref())).await
+}
+
+#[tauri::command]
+async fn remove_empty_file(path: PathBuf) -> Result<(), FileError> {
+    run_blocking(move || files::remove_empty_file(&path)).await
 }
 
 /// A file as the window last saw it.
@@ -141,6 +149,11 @@ async fn discard_copies(app: AppHandle, ids: Vec<String>) -> Result<(), FileErro
 }
 
 #[tauri::command]
+async fn make_default() -> Result<Defaults, FileError> {
+    run_blocking(defaults::make_default).await
+}
+
+#[tauri::command]
 async fn open_default_apps() -> Result<(), FileError> {
     run_blocking(outside::open_default_apps).await
 }
@@ -156,9 +169,28 @@ fn take_waiting_files(waiting: State<WaitingFiles>) -> Vec<PathBuf> {
     waiting.take()
 }
 
-/// Another JazzPad was started. It hands over its files and stops.
-fn receive_launch(app: &AppHandle, files: Vec<PathBuf>) {
+/// Lets the window know which files a launch asks for, and creates the new one if it asks for that.
+fn take_files(app: &AppHandle, args: &[String], folder: &Path) {
+    let files = match new_file_in(args) {
+        None => files_in(args, folder),
+        Some(suggested) => match create_new_file(suggested) {
+            Ok(file) => vec![file],
+            Err(error) => {
+                app.dialog()
+                    .message(format!("The new file could not be created here. {error}"))
+                    .title("JazzPad")
+                    .kind(MessageDialogKind::Error)
+                    .show(|_| {});
+                return;
+            }
+        },
+    };
     app.state::<WaitingFiles>().add(files);
+}
+
+/// Another JazzPad was started. It hands over its files and stops.
+fn receive_launch(app: &AppHandle, args: &[String], folder: &Path) {
+    take_files(app, args, folder);
     // The window may still be loading. Then it asks for the files when it is ready.
     let _ = app.emit("files-waiting", ());
     if let Some(window) = app.get_webview_window("main") {
@@ -171,17 +203,17 @@ pub fn run() {
     let args: Vec<String> = std::env::args_os()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    let waiting = WaitingFiles::default();
-    waiting.add(files_in(&args, &std::env::current_dir().unwrap_or_default()));
 
     tauri::Builder::default()
         // Must be the first plugin, so that a second JazzPad stops before it does anything.
         .plugin(tauri_plugin_single_instance::init(|app, args, folder| {
-            receive_launch(app, files_in(&args, Path::new(&folder)));
+            receive_launch(app, &args, Path::new(&folder));
         }))
-        .manage(waiting)
+        .manage(WaitingFiles::default())
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
+            // Only here is it certain that no other JazzPad is running, which would do this instead.
+            take_files(app.handle(), &args, &std::env::current_dir().unwrap_or_default());
             if let Ok(folder) = data_folder(app.handle()) {
                 show_theme(app.handle(), Settings::load(&folder).theme);
             }
@@ -190,6 +222,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_file,
             save_file,
+            remove_empty_file,
             check_files,
             identify_file,
             set_theme,
@@ -201,6 +234,7 @@ pub fn run() {
             last_copies,
             load_copy,
             discard_copies,
+            make_default,
             open_default_apps,
             open_web_page
         ])

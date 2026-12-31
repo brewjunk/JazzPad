@@ -31,6 +31,8 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     title: "",
     /** The paths suggested each time the user was asked where to save. */
     suggestedPaths: [] as string[],
+    /** The type that the save dialog started with last. */
+    suggestedType: "",
     saves: 0,
     text: (path: string) => disk.get(path)?.text,
     format: (path: string) => disk.get(path)?.format,
@@ -46,6 +48,8 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     rememberedTheme: null as Theme | null,
     minimized: 0,
     defaultAppsOpened: 0,
+    /** The types that Windows does not let JazzPad take. */
+    protectedTypes: [] as string[],
     webPages: [] as WebPage[],
     maximizeToggled: 0,
     pickToOpen: (...paths: string[]) => void (toOpen = paths),
@@ -70,7 +74,8 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     closed: undefined as Promise<boolean> | undefined,
     ipc: {
       pickFilesToOpen: async () => toOpen,
-      pickFileToSave: async (suggestedPath) => {
+      pickFileToSave: async (suggestedPath, types) => {
+        fake.suggestedType = types[0].name;
         fake.suggestedPaths.push(suggestedPath);
         return toSave;
       },
@@ -95,6 +100,9 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
         fake.saves += 1;
         disk.set(path, { ...contents });
         return { state: "saved", version: versionOf(contents) };
+      },
+      removeEmptyFile: async (path) => {
+        if (disk.get(path)?.text === "") disk.delete(path);
       },
       checkFiles: async (files) =>
         files.map(({ path, version }) => {
@@ -126,6 +134,7 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
         useWindowsTheme(theme);
         fake.rememberedTheme = theme;
       },
+      makeDefault: async (): Promise<{ total: number; left: string[] }> => ({ total: 39, left: fake.protectedTypes }),
       openDefaultApps: async () => void (fake.defaultAppsOpened += 1),
       openWebPage: async (page) => void fake.webPages.push(page),
       minimizeWindow: () => void (fake.minimized += 1),

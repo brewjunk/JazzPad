@@ -1,3 +1,5 @@
+import type { FileType } from "./fileTypes";
+
 export type Encoding = "utf-8" | "utf-16le" | "utf-16be" | "windows-1252";
 
 /** How a text is written to disk. */
@@ -79,13 +81,15 @@ export interface Ipc {
   /** The paths the user picked: none if they cancelled. */
   pickFilesToOpen(): Promise<string[]>;
   /** The path the user picked, or `null` if they cancelled. */
-  pickFileToSave(suggestedPath: string): Promise<string | null>;
+  pickFileToSave(suggestedPath: string, types: FileType[]): Promise<string | null>;
   /** Fails with an `Error` whose message is meant for the user. */
   openFile(path: string): Promise<OpenedFile>;
   /**
    * Fails in the same way as opening. With `seen`, only that version of the file is replaced.
    */
   saveFile(path: string, contents: FileContents, seen: FileVersion | null): Promise<SaveOutcome>;
+  /** Leaves the file alone if anything is in it. */
+  removeEmptyFile(path: string): Promise<void>;
   /** One answer for each file, in the same order. */
   checkFiles(files: { path: string; version: FileVersion }[]): Promise<FileCheck[]>;
   /** The same answer for every path that leads to the same file. It need not exist. */
@@ -107,6 +111,8 @@ export interface Ipc {
   setTitle(title: string): void;
   /** Changes what `prefers-color-scheme` says, and remembers it for the next start. */
   setTheme(theme: Theme): Promise<void>;
+  /** Takes every file type that Windows lets a program take. `left` still open with another one. */
+  makeDefault(): Promise<{ total: number; left: string[] }>;
   /** Opens the page of Windows settings where the user can make JazzPad the default app. */
   openDefaultApps(): Promise<void>;
   /** Opens the page in the browser. */

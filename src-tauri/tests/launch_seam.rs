@@ -1,6 +1,7 @@
 //! Which files a launch asks for, and that none of them is lost.
 
-use jazzpad_lib::launch::{files_in, WaitingFiles};
+use jazzpad_lib::files::remove_empty_file;
+use jazzpad_lib::launch::{create_new_file, files_in, new_file_in, WaitingFiles};
 use std::path::{Path, PathBuf};
 
 #[test]
@@ -25,4 +26,26 @@ fn files_wait_until_they_are_taken_once() {
     waiting.add(vec![PathBuf::from("c")]);
     assert_eq!(waiting.take(), ["a", "b", "c"].map(PathBuf::from));
     assert!(waiting.take().is_empty());
+}
+
+#[test]
+fn a_new_file_from_explorer_is_empty_and_untitled_and_replaces_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let suggested = folder.path().join("New JazzPad File.jazzpad");
+    let args = ["jazzpad.exe", "--new", suggested.to_str().unwrap()].map(String::from);
+    assert_eq!(new_file_in(&args), Some(suggested.as_path()));
+    assert_eq!(new_file_in(&args[..2]), None);
+
+    let first = create_new_file(&suggested).unwrap();
+    assert_eq!(first, folder.path().join("Untitled"));
+    std::fs::write(&first, "text").unwrap();
+    let second = create_new_file(&suggested).unwrap();
+    assert_eq!(second, folder.path().join("Untitled (2)"));
+    assert_eq!(std::fs::read(&second).unwrap(), b"");
+    assert_eq!(std::fs::read(&first).unwrap(), b"text");
+    // Only an empty one may go when its text gets a name.
+    remove_empty_file(&first).unwrap();
+    remove_empty_file(&second).unwrap();
+    assert!(first.exists() && !second.exists());
+    assert!(create_new_file(&folder.path().join("missing").join("a.jazzpad")).is_err());
 }

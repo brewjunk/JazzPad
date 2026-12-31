@@ -1,4 +1,5 @@
 import type { Comparison } from "./comparison";
+import { fileTypesFor } from "./fileTypes";
 import { type FileCheck, type Ipc, NEW_FILE_FORMAT, type RecoveryCopy, type Tabs, type Theme, type WebPage } from "./ipc";
 import { OpenFile, type Place } from "./openFile.svelte";
 import { fileName } from "./paths";
@@ -278,7 +279,23 @@ export class Workspace {
     });
 
   makeDefault = () =>
-    this.#outside("Could not open Windows settings", () => this.ipc.openDefaultApps());
+    this.#outside("Could not make JazzPad the default", async () => {
+      const { total, left } = await this.ipc.makeDefault();
+      if (left.length === 0) {
+        await this.#ask("JazzPad is the default", `It opens all ${total} of its file types.`, OK);
+        return;
+      }
+      const answer = await this.#ask(
+        `JazzPad opens ${total - left.length} of its ${total} file types`,
+        "Another program was chosen for the types below, and only you can change that. Windows settings can open on JazzPad's page: click each of these there and choose JazzPad.",
+        [
+          { label: "Not now", isCancel: true },
+          { label: "Open settings", isDefault: true },
+        ],
+        [left.join("  ")],
+      );
+      if (answer === "Open settings") await this.ipc.openDefaultApps();
+    });
 
   openWebPage = (page: WebPage) =>
     this.#outside("Could not open the web page", () => this.ipc.openWebPage(page));
@@ -524,12 +541,17 @@ export class Workspace {
   /** Saves to `place`, or asks for one if it is `null`. Answers whether the file was saved. */
   async #save(file: OpenFile, place: Place | null): Promise<boolean> {
     let { format } = file;
+    const unnamed = file.isUnnamed ? file.place : null;
+    if (unnamed) place = null;
     let mayOverwrite = false;
     for (;;) {
       let title = `Could not save ${file.name}`;
       try {
         if (!place) {
-          const path = await this.ipc.pickFileToSave(file.place?.path ?? `${file.name}.txt`);
+          const path = await this.ipc.pickFileToSave(
+            file.place?.path ?? file.name,
+            fileTypesFor(file.place && !file.isUnnamed ? file.name : null, file.language),
+          );
           if (path === null) return false;
           place = { path, id: await this.ipc.identifyFile(path) };
           const other = this.#fileWith(place.id);
@@ -544,6 +566,8 @@ export class Workspace {
         const outcome = await this.ipc.saveFile(place.path, { ...contents, format }, seen);
         if (outcome.state === "saved") {
           file.markSaved(place, version, format, outcome.version);
+          // The file now goes by its new name. The empty one is not worth a message if it stays.
+          if (unnamed && unnamed.id !== place.id) await this.ipc.removeEmptyFile(unnamed.path).catch(() => {});
           return true;
         }
         if (outcome.state === "changed") {

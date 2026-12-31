@@ -54,6 +54,32 @@ describe("opening and saving", () => {
     await waitFor(() => expect(editor()).toHaveAttribute("data-language", "python"));
   });
 
+  it("asks for the name and type of an empty file that Explorer created, which then goes by that name", async () => {
+    const app = await startWith("", "C:/Files/Untitled (2)");
+    type("print(1)");
+    app.fake.pickToSave(null);
+    await app.user.keyboard("{Control>}s{/Control}");
+    await waitFor(() => expect(app.fake.suggestedPaths).toEqual(["C:/Files/Untitled (2)"]));
+    expect(app.fake.suggestedType).toBe("Text");
+    expect(app.fake.text("C:/Files/Untitled (2)")).toBe("");
+    app.fake.pickToSave("C:/Files/job.py");
+    await save(app);
+    await waitFor(() => expect(app.fake.title).toBe("job.py - JazzPad"));
+    expect(app.fake.text("C:/Files/job.py")).toBe("print(1)");
+    await waitFor(() => expect(app.fake.text("C:/Files/Untitled (2)")).toBeUndefined());
+    type("x");
+    await save(app);
+    expect(app.fake.suggestedPaths).toHaveLength(2);
+  });
+
+  it("saves a file called Untitled that has text like any other", async () => {
+    const app = await startWith("a", "C:/Files/Untitled");
+    type("b");
+    await save(app);
+    expect(app.fake.text("C:/Files/Untitled")).toBe("ba");
+    expect(app.fake.suggestedPaths).toEqual([]);
+  });
+
   it("changes nothing when the user cancels choosing a file", async () => {
     const app = start();
     type("a");
