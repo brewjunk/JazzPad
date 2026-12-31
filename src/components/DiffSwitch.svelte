@@ -51,13 +51,14 @@
   <button
     type="button"
     role="switch"
+    aria-label="Diff"
     aria-checked={isOn}
     title={canCompare ? "Compare two open tabs (Ctrl+D)" : "Open a second tab to compare"}
     disabled={!canCompare}
     onclick={workspace.toggleDiff}
     class="flex items-center gap-1.5 rounded-full px-2 py-1 font-medium transition-colors enabled:hover:bg-zinc-200/70 disabled:opacity-35 dark:enabled:hover:bg-zinc-800"
   >
-    Diff
+    <span class="max-sm:hidden">Diff</span>
     <span
       class={[
         "inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors duration-200",

@@ -7,12 +7,14 @@
   import FindBar from "./components/FindBar.svelte";
   import GoToLine from "./components/GoToLine.svelte";
   import QuestionDialog from "./components/QuestionDialog.svelte";
+  import Problems from "./components/Problems.svelte";
   import QuickGuide from "./components/QuickGuide.svelte";
   import StatusBar from "./components/StatusBar.svelte";
   import Titlebar from "./components/Titlebar.svelte";
   import { type Menu, shortcutOf } from "./lib/commands";
   import type { Ipc } from "./lib/ipc";
   import { nameOfLineEnding } from "./lib/lineEndings";
+  import { canCheck, canTidy } from "./lib/syntaxCheck";
   import { Workspace } from "./lib/workspace.svelte";
 
   let { ipc }: { ipc: Ipc } = $props();
@@ -31,6 +33,7 @@
   let help = $state<"guide" | "about" | null>(null);
   const closeHelp = () => (help = null);
   const isDiff = $derived(workspace.diff !== null);
+  const hasProblems = $derived((workspace.file.check?.problems.length ?? 0) > 0);
 
   /** Windows decides until the user picks a theme. The style sheet follows the same query. */
   const dark = new MediaQuery("prefers-color-scheme: dark");
@@ -70,6 +73,22 @@
             shortcut: "Ctrl+Shift+E",
             isDisabled: isDiff,
             run: () => workspace.file.switchLineEndings(),
+          },
+        ],
+        [
+          {
+            label: "Check syntax",
+            shortcut: "F7",
+            isDisabled: isDiff || !canCheck(workspace.file.language, workspace.file.name),
+            run: workspace.checkSyntax,
+          },
+          { label: "Next problem", shortcut: "F8", isDisabled: isDiff || !hasProblems, run: () => workspace.file.goToNextProblem(1) },
+          { label: "Previous problem", shortcut: "Shift+F8", isDisabled: isDiff || !hasProblems, run: () => workspace.file.goToNextProblem(-1) },
+          {
+            label: "Tidy up JSON",
+            shortcut: "Alt+Shift+F",
+            isDisabled: isDiff || !canTidy(workspace.file.language),
+            run: workspace.tidyUp,
           },
         ],
       ],
@@ -255,6 +274,9 @@
       <FindBar {workspace} file={workspace.file} />
     {/if}
   </div>
+  {#if !isDiff && workspace.file.check}
+    <Problems file={workspace.file} check={workspace.file.check} onCheckAgain={workspace.checkSyntax} />
+  {/if}
   {#if !isDiff}
     <StatusBar
       bind:this={statusBar}

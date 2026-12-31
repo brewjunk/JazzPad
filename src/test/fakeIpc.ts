@@ -2,6 +2,7 @@ import {
   type FileContents,
   type FileVersion,
   type Ipc,
+  type Problem,
   type RecoveryCopy,
   NEW_FILE_FORMAT,
   type Tabs,
@@ -50,6 +51,8 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
     defaultAppsOpened: 0,
     /** The types that Windows does not let JazzPad take. */
     protectedTypes: [] as string[],
+    /** What Python and PowerShell answer. */
+    toolProblems: null as Problem[] | null,
     webPages: [] as WebPage[],
     maximizeToggled: 0,
     pickToOpen: (...paths: string[]) => void (toOpen = paths),
@@ -137,6 +140,7 @@ export function createFakeIpc(files: Record<string, string | FileContents> = {})
       makeDefault: async (): Promise<{ total: number; left: string[] }> => ({ total: 39, left: fake.protectedTypes }),
       openDefaultApps: async () => void (fake.defaultAppsOpened += 1),
       openWebPage: async (page) => void fake.webPages.push(page),
+      checkSyntax: async (): Promise<Problem[] | null> => fake.toolProblems,
       minimizeWindow: () => void (fake.minimized += 1),
       toggleMaximizeWindow: () => void (fake.maximizeToggled += 1),
       closeWindow: () => void (fake.closed = mayClose()),

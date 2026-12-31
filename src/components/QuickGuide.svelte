@@ -8,6 +8,7 @@
     "Drag files from Explorer onto the window to open them as tabs.",
     "Click the language, position or line endings at the bottom to change them.",
     "Turn on Diff, then pick two tabs: the first goes on the left, the second on the right. Esc leaves.",
+    "Check looks for mistakes in the syntax. It reads your code and never runs it. F8 goes to the next problem.",
     "Hold Ctrl and turn the mouse wheel to make the text larger or smaller.",
     "Click a tab with the middle mouse button to close it.",
     "Your tabs come back next time, and unsaved text is recovered after a crash.",

@@ -14,7 +14,9 @@ SMALL = 32  # badge text needs a bigger badge at this size and below
 
 def render(name, tmp):
     page, png = Path(tmp) / f"{name}.html", Path(tmp) / f"{name}.png"
-    svg = (HERE / f"{name}.svg").read_text("utf-8").replace("jazz.png", (HERE / "jazz.png").as_uri())
+    svg = (HERE / f"{name}.svg").read_text("utf-8")
+    # The badges lie over the finished app icon, so that Jazz wears his hat there too.
+    svg = svg.replace("jazz.png", (HERE / "jazz.png").as_uri()).replace("app.png", (Path(tmp) / "app.png").as_uri())
     page.write_text(f"<style>body{{margin:0}}svg{{display:block;width:512px}}</style>{svg}", "utf-8")
     subprocess.run([EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp}/edge-{name}", "--hide-scrollbars",
                     "--allow-file-access-from-files", "--default-background-color=00000000",
@@ -33,10 +35,10 @@ def ico(path, big, small):
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-    names = ["app"] + [n for b in BADGES for n in (b, f"{b}-small")]
+    app = render("app", tmp)
+    names = [n for b in BADGES for n in (b, f"{b}-small")]
     with ThreadPoolExecutor(max_workers=4) as pool:
         images = dict(zip(names, pool.map(lambda n: render(n, tmp), names)))
-    app = images["app"]
     fit(app, 512).save(OUT / "icons/icon.png")
     for name, size in [("32x32", 32), ("128x128", 128), ("128x128@2x", 256)]:
         fit(app, size).save(OUT / f"icons/{name}.png")

@@ -3,6 +3,7 @@
   import type { Menu } from "../lib/commands";
   import type { Ipc } from "../lib/ipc";
   import type { Workspace } from "../lib/workspace.svelte";
+  import CheckButton from "./CheckButton.svelte";
   import DiffSwitch from "./DiffSwitch.svelte";
   import MenuBar from "./MenuBar.svelte";
   import Tabs from "./Tabs.svelte";
@@ -36,6 +37,7 @@
       onClose={workspace.close}
     />
   </div>
+  <CheckButton {workspace} />
   <DiffSwitch {workspace} />
   <div class="mx-1.5 h-4 shrink-0 border-l border-zinc-300 dark:border-zinc-700"></div>
   {#each [["Minimize", "\u2212", ipc.minimizeWindow], ["Maximize", "\u25a1", ipc.toggleMaximizeWindow]] as const as [label, sign, run] (label)}

@@ -105,6 +105,10 @@ describe("opening and saving", () => {
       "Go to line… Ctrl+G",
       "Language… Ctrl+M",
       "Switch line endings to LF Ctrl+Shift+E",
+      "Check syntax F7",
+      "Next problem F8",
+      "Previous problem Shift+F8",
+      "Tidy up JSON Alt+Shift+F",
     ]);
     expect(await itemsOf("View")).toEqual([
       "Next tab Ctrl+Tab",

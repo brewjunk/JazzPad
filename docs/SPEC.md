@@ -16,6 +16,7 @@ An old-school text editor that opens any text or script file, highlights it prop
 - **Diff mode:** compares two open tabs side by side, view-only. A switch at the right of the title bar turns it on and shows the open tabs to pick from. The first tab picked goes on the left, the second on the right. Removed is red, added is green. Ctrl+Down and Ctrl+Up go to the next and previous change.
 - **Look:** JazzDocs' title bar and tabs, light and dark themes (following Windows until one is picked), zoom, and one bundled coding font (JetBrains Mono). No toolbar.
 - **Menus:** File, Edit, View and Help, as in JazzDocs. They reach every command and show its shortcut. "Close JazzPad" is at the bottom of File and asks first; with unsaved files, only the warning about those appears. "Close all tabs" warns once about unsaved files too.
+- **Check:** a button at the right of the title bar looks for mistakes in the syntax when asked, and never changes or runs the text. It turns into a green tick or the number of problems. They are underlined and listed below the text, and F8 goes to the next one. "Tidy up JSON" indents a JSON file anew.
 - **Help:** a quick guide with every shortcut and a few tips, and "About JazzPad" with the version and links to GitHub.
 - **Status bar:** line and column, language, encoding and line endings. Clicking the line endings switches the file between CRLF and LF.
 - **Safety:** one warning lists all unsaved files before closing. Unsaved work is recovered after a crash. A file changed by another program reloads by itself, unless it has unsaved edits: then JazzPad asks.
@@ -36,9 +37,11 @@ New files are UTF-8 without a BOM, with CRLF line endings.
 ## Icons
 
 - **App:** Jazz in a yellow construction hat with a black outline.
-- **Code files:** Jazz with a green CODE badge.
-- **`.txt` files:** Jazz with a purple TXT badge.
-- **`.log` files:** Jazz with an orange LOG badge.
+- **Code files:** the same with a green CODE badge.
+- **`.txt` files:** the same with a purple TXT badge.
+- **`.log` files:** the same with an orange LOG badge.
+
+The hat tells JazzPad's icons from those of JazzDocs.
 
 The sources are in `icons/`. `python icons/build.py` renders them into `src-tauri/`.
 
@@ -73,9 +76,19 @@ CodeMirror's language list covers most file types. These need their own rule:
 | `Makefile` | Makefile: a small highlighter of our own |
 | `.txt` `.log` `.csv` `.gitignore` | Plain text |
 
+## Checking syntax
+
+| Files | Checked with |
+|---|---|
+| JSON, YAML, TOML, XML, JavaScript, TypeScript | An exact parser that comes with JazzPad |
+| Python, PowerShell | Python or Windows PowerShell on this PC, which only read the text |
+| HTML, CSS, SCSS, Rust, PHP | The parser that colours the text. The panel says that this is a rough check |
+
+Other languages cannot be checked. C, C++, Go and Java are left out because their colouring parsers call a fifth or more of correct files wrong.
+
 ## What it leaves out
 
-Bold, italics and any other formatting, Markdown preview, tables for CSV, auto-save, editing or merging in Diff mode, AI, plugins, a file tree, a terminal, running scripts, autocomplete, error checking, Git, accounts and telemetry.
+Bold, italics and any other formatting, Markdown preview, tables for CSV, auto-save, editing or merging in Diff mode, AI, plugins, a file tree, a terminal, running scripts, autocomplete, checking while typing, checking types or what the code does, Git, accounts and telemetry.
 
 ## How it is built
 

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <image href="jazz.png" width="512" height="512"/>
+  <image href="app.png" width="512" height="512"/>
   <rect x="206" y="311" width="304" height="199" rx="52" fill="#fff"/>
   <rect x="217" y="322" width="282" height="177" rx="42" fill="#ea580c"/>
   <text x="358" y="410" dy=".358em" text-anchor="middle" textLength="226" lengthAdjust="spacingAndGlyphs" font-family="Arial" font-weight="700" font-size="116" fill="#fff">LOG</text>

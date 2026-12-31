@@ -1,3 +1,5 @@
+import { indentUnit } from "@codemirror/language";
+import { type Diagnostic, forEachDiagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
 import {
   findNext,
   findPrevious,
@@ -22,6 +24,7 @@ import {
   NEW_FILE_FORMAT,
   type OpenedFile,
 } from "./ipc";
+import type { CheckResult } from "./syntaxCheck";
 import { languageOf, type NamedLanguage } from "./languages";
 import {
   keepLineEndings,
@@ -97,7 +100,7 @@ export class OpenFile {
     return { line: line.number, column: head - line.from + 1 };
   });
   /** From where to where the user has selected. */
-  readonly selected: Match = $derived(this.#state.selection.main);
+  readonly selected: Match & { head: number } = $derived(this.#state.selection.main);
   readonly #doc: Text = $derived(this.#state.doc);
   /** Every kind the file has, the most common one first. */
   readonly lineEndings: LineEnding[] = $derived(kindsOfLineEnding(this.#state));
@@ -107,7 +110,16 @@ export class OpenFile {
     if (others.length > 0) return usual === "\n" ? "\n" : "\r\n";
     return usual === "\r\n" ? "\n" : "\r\n";
   });
+  /** What the last check of the syntax found, and in which text. */
+  #check = $state.raw<(CheckResult & { doc: Text }) | null>(null);
+  /** The marks move along with the text while the user corrects it. */
+  #marks: Diagnostic[] = [];
+  readonly check: CheckResult | null = $derived(this.#check);
+  /** Whether the text is still the one that was checked. */
+  readonly isCheckFresh: boolean = $derived(this.#check?.doc === this.#doc);
+  isChecking = $state(false);
   #languageSupport = new Compartment();
+  #problemGutter = new Compartment();
   #wrapping = new Compartment();
   #view: EditorView | null = null;
   /** Where the text was scrolled to when it was last on screen. */
@@ -132,6 +144,7 @@ export class OpenFile {
         editorSetup,
         keepLineEndings(text),
         this.#languageSupport.of([]),
+        this.#problemGutter.of([]),
         this.#wrapping.of(wrapping(this.wraps)),
       ],
     });
@@ -195,6 +208,7 @@ export class OpenFile {
 
   pickLanguage(language: NamedLanguage | null) {
     this.#pickedLanguage = language;
+    this.forgetCheck();
     void this.#loadLanguage();
   }
 
@@ -215,6 +229,79 @@ export class OpenFile {
     this.#dispatch({
       selection: { anchor },
       effects: EditorView.scrollIntoView(anchor, { y: "center" }),
+    });
+  }
+
+  /** Marks what a check of the text `doc` found. */
+  showCheck(doc: Text, result: CheckResult) {
+    this.#check = { ...result, doc };
+    this.#mark(result.problems.map((problem) => ({ ...problem, severity: "error" })));
+  }
+
+  forgetCheck() {
+    if (!this.#check) return;
+    this.#check = null;
+    this.#mark([]);
+  }
+
+  #mark(marks: Diagnostic[]) {
+    this.#marks = marks;
+    this.#dispatch({
+      effects: this.#problemGutter.reconfigure(marks.length > 0 ? lintGutter() : []),
+    });
+    this.#dispatch(setDiagnostics(untrack(() => this.#state), marks));
+  }
+
+  /** Where the line and column of a problem were when the text was checked. */
+  placeOfProblem(index: number): { line: number; column: number } {
+    const { doc, problems } = this.#check as CheckResult & { doc: Text };
+    const { from } = problems[index];
+    const line = doc.lineAt(from);
+    return { line: line.number, column: from - line.from + 1 };
+  }
+
+  goToProblem(index: number) {
+    const at = this.#placesOfMarks().find(({ mark }) => mark === this.#marks[index])?.from;
+    // The user has deleted that part.
+    if (at === undefined) return;
+    this.#dispatch({
+      selection: { anchor: at },
+      effects: EditorView.scrollIntoView(at, { y: "center" }),
+    });
+  }
+
+  /** Goes on from the cursor, and round at the ends. */
+  goToNextProblem(step: 1 | -1) {
+    const { head } = this.selected;
+    const places = this.#placesOfMarks();
+    if (step < 0) places.reverse();
+    const next = places.find(({ from }) => (step > 0 ? from > head : from < head)) ?? places[0];
+    if (next) this.goToProblem(this.#marks.indexOf(next.mark));
+  }
+
+  #placesOfMarks(): { mark: Diagnostic; from: number }[] {
+    const places: { mark: Diagnostic; from: number }[] = [];
+    forEachDiagnostic(
+      untrack(() => this.#state),
+      (mark, from) => places.push({ mark, from }),
+    );
+    return places.sort((a, b) => a.from - b.from);
+  }
+
+  /** What the file indents with. */
+  get indent(): string {
+    return this.#state.facet(indentUnit);
+  }
+
+  /** Replaces the whole text as one step of undo. Its line endings stay. */
+  rewrite(text: string) {
+    const { doc } = this.#state;
+    if (text === doc.toString()) return;
+    this.#dispatch({
+      changes: { from: 0, to: doc.length, insert: text },
+      selection: { anchor: 0 },
+      effects: EditorView.scrollIntoView(0),
+      userEvent: "input",
     });
   }
 
@@ -310,6 +397,7 @@ export class OpenFile {
 
   /** The name decides about everything the user has not. */
   #followName() {
+    this.forgetCheck();
     this.#applyWrap();
     void this.#loadLanguage();
   }

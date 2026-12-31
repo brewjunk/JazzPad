@@ -70,6 +70,12 @@ const theme = EditorView.theme({
   ".cm-cursor": { borderLeftColor: "var(--text)" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground":
     { backgroundColor: "var(--selection)" },
+  ".cm-tooltip": {
+    color: "var(--text)",
+    backgroundColor: "var(--paper)",
+    border: "1px solid var(--faint)",
+    borderRadius: "6px",
+  },
   ".cm-searchMatch": { backgroundColor: "var(--match)" },
   ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "var(--selected-match)" },
   "&.cm-focused .cm-matchingBracket": {

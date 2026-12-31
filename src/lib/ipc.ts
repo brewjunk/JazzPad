@@ -76,6 +76,16 @@ export type Theme = "light" | "dark";
 /** JazzPad's own pages on GitHub. */
 export type WebPage = "repository" | "issues";
 
+/** A mistake in a text, from where to where it is. */
+export interface Problem {
+  from: number;
+  to: number;
+  message: string;
+}
+
+/** Programs on this PC that can check a text. */
+export type SyntaxTool = "python" | "powershell";
+
 /** Everything the window needs from outside: the file engine, and Windows itself. */
 export interface Ipc {
   /** The paths the user picked: none if they cancelled. */
@@ -117,6 +127,8 @@ export interface Ipc {
   openDefaultApps(): Promise<void>;
   /** Opens the page in the browser. */
   openWebPage(page: WebPage): Promise<void>;
+  /** The program only reads the text. `null` if it is not on this PC or gives no answer. */
+  checkSyntax(tool: SyntaxTool, text: string): Promise<Problem[] | null>;
   minimizeWindow(): void;
   toggleMaximizeWindow(): void;
   /** Asks to close, like Alt+F4 does. */

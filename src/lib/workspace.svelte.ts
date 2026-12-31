@@ -5,6 +5,7 @@ import { OpenFile, type Place } from "./openFile.svelte";
 import { fileName } from "./paths";
 import { Recovery } from "./recovery";
 import { queryOf, type Search } from "./search";
+import { canCheck, checkSyntax, tidyJson } from "./syntaxCheck";
 
 export interface Choice {
   label: string;
@@ -197,6 +198,38 @@ export class Workspace {
 
   leaveDiff = () => {
     this.diff = null;
+  };
+
+  /** Looks for mistakes in the syntax of the tab on screen, without changing anything. */
+  checkSyntax = async () => {
+    const { file } = this;
+    if (file.isChecking || !canCheck(file.language, file.name)) return;
+    file.isChecking = true;
+    try {
+      for (;;) {
+        const { language } = file;
+        const { doc } = file.version;
+        const result = await checkSyntax(doc.toString(), language, file.name, this.ipc.checkSyntax);
+        // The user may have typed on, or picked another language.
+        if (file.version.doc !== doc || file.language !== language) continue;
+        file.showCheck(doc, result);
+        return;
+      }
+    } catch (error) {
+      this.#tell(`${file.name} could not be checked: ${reasonOf(error)}`);
+    } finally {
+      file.isChecking = false;
+    }
+  };
+
+  /** Indents a JSON file anew. One with mistakes stays as it is, and shows them instead. */
+  tidyUp = async () => {
+    const { file } = this;
+    const { doc } = file.version;
+    const text = await tidyJson(doc.toString(), file.language, file.name, file.indent);
+    if (file.version.doc !== doc) return;
+    if (text === null) await this.checkSyntax();
+    else file.rewrite(text);
   };
 
   /** One step larger or smaller. */

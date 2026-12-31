@@ -5,6 +5,7 @@ pub mod launch;
 pub mod outside;
 pub mod recovery;
 pub mod settings;
+pub mod syntax;
 pub mod transfer;
 pub mod version;
 
@@ -18,6 +19,7 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State};
+use syntax::{Problem, Tool};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use transfer::{opened_frame, SaveHeader, FILE_HEADER};
 use version::{Check, Version};
@@ -163,6 +165,12 @@ async fn open_web_page(page: WebPage) -> Result<(), FileError> {
     run_blocking(move || outside::open_web_page(page)).await
 }
 
+/// Nothing if that program cannot tell.
+#[tauri::command]
+async fn check_syntax(tool: Tool, text: String) -> Result<Option<Vec<Problem>>, FileError> {
+    run_blocking(move || Ok(syntax::check(tool, &text))).await
+}
+
 /// The files that arrived since the window last asked.
 #[tauri::command]
 fn take_waiting_files(waiting: State<WaitingFiles>) -> Vec<PathBuf> {
@@ -236,7 +244,8 @@ pub fn run() {
             discard_copies,
             make_default,
             open_default_apps,
-            open_web_page
+            open_web_page,
+            check_syntax
         ])
         .run(tauri::generate_context!())
         .expect("JazzPad could not start");
