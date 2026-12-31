@@ -2,7 +2,8 @@
 //!
 //! Windows protects a type once the user has chosen a program for it: only its own settings can
 //! change that. Every other type follows the user's `Software\Classes`, where a program may
-//! put itself. The installer registers the types, and its uninstaller undoes what happens here.
+//! put itself. The installer registers the types. The uninstaller of the .exe undoes what happens
+//! here by itself, and that of the .msi lets `undo_default` do it.
 
 use crate::files::FileError;
 use serde::Serialize;
@@ -25,21 +26,53 @@ pub fn make_default() -> Result<Defaults, FileError> {
     Err("Only Windows can do this.".into())
 }
 
+#[cfg(windows)]
+pub fn undo_default() -> Result<(), FileError> {
+    undo_default_for(r"Software\JazzPad")
+}
+
+#[cfg(not(windows))]
+pub fn undo_default() -> Result<(), FileError> {
+    Err("Only Windows can do this.".into())
+}
+
+/// The types and what JazzPad calls them. The .exe installs for one user, the .msi for all.
+#[cfg(windows)]
+fn registered_types(app: &str) -> Result<Vec<(String, String)>, FileError> {
+    use winreg::{enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}, RegKey};
+
+    let key = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
+        .into_iter()
+        .find_map(|root| {
+            RegKey::predef(root).open_subkey(format!(r"{app}\Capabilities\FileAssociations")).ok()
+        })
+        .ok_or("JazzPad is not installed. Run its installer first.")?;
+    Ok(key
+        .enum_values()
+        .filter_map(Result::ok)
+        .map(|(extension, kind)| (extension, kind.to_string()))
+        .collect())
+}
+
+/// Explorer reads types and icons again.
+#[cfg(windows)]
+fn tell_explorer() {
+    use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+    // SAFETY: this event takes no items.
+    unsafe {
+        SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null())
+    };
+}
+
 /// `app` is the key that the installer made for the app.
 #[cfg(windows)]
 pub fn make_default_for(app: &str) -> Result<Defaults, FileError> {
-    use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
     let failed = |error: std::io::Error| FileError(error.to_string());
     let user = RegKey::predef(HKEY_CURRENT_USER);
-    let types: Vec<(String, String)> = user
-        .open_subkey(format!(r"{app}\Capabilities\FileAssociations"))
-        .map_err(|_| "JazzPad is not installed. Run its installer first.")?
-        .enum_values()
-        .filter_map(Result::ok)
-        .map(|(extension, kind)| (extension, kind.to_string()))
-        .collect();
+    let types = registered_types(app)?;
     let (earlier, _) = user.create_subkey(format!(r"{app}\Earlier")).map_err(failed)?;
     for (extension, kind) in &types {
         if is_chosen(&user, extension) {
@@ -50,14 +83,11 @@ pub fn make_default_for(app: &str) -> Result<Defaults, FileError> {
         if before == *kind {
             continue;
         }
-        // The uninstaller puts it back.
+        // Uninstalling puts it back.
         earlier.set_value(extension, &before).map_err(failed)?;
         class.set_value("", kind).map_err(failed)?;
     }
-    // SAFETY: this event takes no items. Explorer reads types and icons again.
-    unsafe {
-        SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null())
-    };
+    tell_explorer();
     let mut left: Vec<String> = types
         .iter()
         .filter(|(extension, kind)| kind_of(extension).as_deref() != Some(kind))
@@ -65,6 +95,48 @@ pub fn make_default_for(app: &str) -> Result<Defaults, FileError> {
         .collect();
     left.sort();
     Ok(Defaults { total: types.len(), left })
+}
+
+/// Puts back what `make_default_for` replaced, unless something else has taken the type since.
+#[cfg(windows)]
+pub fn undo_default_for(app: &str) -> Result<(), FileError> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+
+    let failed = |error: std::io::Error| FileError(error.to_string());
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok(earlier) = user.open_subkey(format!(r"{app}\Earlier")) else {
+        return Ok(());
+    };
+    for (extension, kind) in registered_types(app)? {
+        let Ok(before) = earlier.get_value::<String, _>(&extension) else {
+            continue;
+        };
+        let path = format!(r"Software\Classes\{extension}");
+        let (class, _) = user.create_subkey(&path).map_err(failed)?;
+        if class.get_value::<String, _>("").is_ok_and(|now| now == kind) {
+            if before.is_empty() {
+                class.delete_value("").map_err(failed)?;
+            } else {
+                class.set_value("", &before).map_err(failed)?;
+            }
+        }
+        remove_if_empty(&user, &path);
+    }
+    user.delete_subkey_all(format!(r"{app}\Earlier")).map_err(failed)?;
+    remove_if_empty(&user, app);
+    tell_explorer();
+    Ok(())
+}
+
+/// A key that is empty was most likely made by JazzPad.
+#[cfg(windows)]
+fn remove_if_empty(user: &winreg::RegKey, path: &str) {
+    let is_empty = user
+        .open_subkey(path)
+        .is_ok_and(|key| key.enum_keys().next().is_none() && key.enum_values().next().is_none());
+    if is_empty {
+        let _ = user.delete_subkey(path);
+    }
 }
 
 /// Whether the user has chosen a program for the type. Newer versions of Windows use the second key.

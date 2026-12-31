@@ -105,7 +105,12 @@ Tauri 2, Rust, Svelte 5, TypeScript, Tailwind 4 and CodeMirror 6: the same as Ja
 
 ## Scope of version 1
 
-Windows only, for personal use: a normal installer, no Microsoft Store package. Linux may follow later.
+Windows only: two installers on GitHub, no Microsoft Store package. Linux may follow later.
+
+- **`.exe`:** for the current user, without administrator rights. This is the one for most people.
+- **`.msi`:** for everyone on the PC, with administrator rights. It registers the same file types and the New menu.
+
+GitHub builds both and tries them on a clean Windows. The files of a release are the ones that passed. `PRIVACY.md` and `SECURITY.md` say what JazzPad stores and how it protects files: keep them true when something changes.
 
 ## Tickets
 

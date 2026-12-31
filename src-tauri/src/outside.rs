@@ -3,8 +3,22 @@
 use crate::files::FileError;
 use serde::Deserialize;
 
-/// Only Windows' own settings can make an app the default. The installer registers this name.
-const DEFAULT_APPS: &str = "ms-settings:defaultapps?registeredAppUser=JazzPad";
+/// JazzPad's page in Windows settings, which alone can make an app the default. The .exe registers
+/// JazzPad for one user, the .msi for all, and Windows wants to know which.
+fn default_apps() -> &'static str {
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+
+        let for_one_user = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\RegisteredApplications")
+            .is_ok_and(|apps| apps.get_raw_value("JazzPad").is_ok());
+        if !for_one_user {
+            return "ms-settings:defaultapps?registeredAppMachine=JazzPad";
+        }
+    }
+    "ms-settings:defaultapps?registeredAppUser=JazzPad"
+}
 
 /// The window names a page instead of giving an address, so that it cannot open anything else.
 #[derive(Clone, Copy, Deserialize)]
@@ -15,7 +29,7 @@ pub enum WebPage {
 }
 
 pub fn open_default_apps() -> Result<(), FileError> {
-    open(DEFAULT_APPS, "Windows did not open its settings. Look for Default apps there.")
+    open(default_apps(), "Windows did not open its settings. Look for Default apps there.")
 }
 
 pub fn open_web_page(page: WebPage) -> Result<(), FileError> {

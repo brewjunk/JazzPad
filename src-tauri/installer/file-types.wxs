@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as hooks.nsh, for the .msi installer, which is for all users of the PC. See there for
+     why the types are registered this way. tests/installers_seam.rs compares the two lists. -->
+<?define CodeTypes = csv;json;jsonc;xml;yaml;yml;toml;ini;cfg;conf;env;py;c;h;cpp;hpp;cs;rs;go;java;kt;rb;php;lua;sql;sh;css;scss;js;mjs;ts;tsx;jsx;svelte;vue;ps1;psm1 ?>
+<?define OpenWithTypes = bat;cmd;vbs;reg;md ?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="FileTypes" Guid="3b0f5a5e-7d0c-4c53-9a0e-6c1b8c4f2d17" Win64="yes">
+        <RegistryKey Root="HKMU" Key="Software\Classes\JazzPad.txt">
+          <RegistryValue Type="string" Value="Text document" KeyPath="yes" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="[INSTALLDIR]jazz-txt.ico,0" />
+          <RegistryValue Key="shell\open" Type="string" Value="Open with JazzPad" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jazzpad.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKMU" Key="Software\Classes\JazzPad.log">
+          <RegistryValue Type="string" Value="Log file" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="[INSTALLDIR]jazz-log.ico,0" />
+          <RegistryValue Key="shell\open" Type="string" Value="Open with JazzPad" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jazzpad.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKMU" Key="Software\Classes\JazzPad.code">
+          <RegistryValue Type="string" Value="Code file" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="[INSTALLDIR]jazz-code.ico,0" />
+          <RegistryValue Key="shell\open" Type="string" Value="Open with JazzPad" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jazzpad.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+
+        <RegistryKey Root="HKMU" Key="Software\JazzPad\Capabilities">
+          <RegistryValue Name="ApplicationName" Type="string" Value="JazzPad" />
+          <RegistryValue Name="ApplicationDescription" Type="string" Value="A simple text and script editor" />
+          <RegistryValue Name="ApplicationIcon" Type="string" Value="[INSTALLDIR]jazzpad.exe,0" />
+          <RegistryValue Key="FileAssociations" Name=".txt" Type="string" Value="JazzPad.txt" />
+          <RegistryValue Key="FileAssociations" Name=".log" Type="string" Value="JazzPad.log" />
+          <?foreach Type in $(var.CodeTypes) ?>
+          <RegistryValue Key="FileAssociations" Name=".$(var.Type)" Type="string" Value="JazzPad.code" />
+          <?endforeach ?>
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\RegisteredApplications" Name="JazzPad" Type="string" Value="Software\JazzPad\Capabilities" />
+
+        <RegistryValue Root="HKMU" Key="Software\Classes\.txt\OpenWithProgids" Name="JazzPad.txt" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.log\OpenWithProgids" Name="JazzPad.log" Type="string" Value="" />
+        <?foreach Type in $(var.CodeTypes) ?>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.$(var.Type)\OpenWithProgids" Name="JazzPad.code" Type="string" Value="" />
+        <?endforeach ?>
+
+        <RegistryKey Root="HKMU" Key="Software\Classes\Applications\jazzpad.exe">
+          <RegistryValue Name="FriendlyAppName" Type="string" Value="JazzPad" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jazzpad.exe&quot; &quot;%1&quot;" />
+          <?foreach Type in $(var.OpenWithTypes) ?>
+          <RegistryValue Key="SupportedTypes" Name=".$(var.Type)" Type="string" Value="" />
+          <?endforeach ?>
+        </RegistryKey>
+        <?foreach Type in $(var.OpenWithTypes) ?>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.$(var.Type)\OpenWithList\jazzpad.exe" Type="string" Value="" />
+        <?endforeach ?>
+
+        <RegistryKey Root="HKMU" Key="Software\Classes\JazzPad.new">
+          <RegistryValue Type="string" Value="JazzPad File" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="[INSTALLDIR]jazzpad.exe,0" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jazzpad.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKMU" Key="Software\Classes\.jazzpad">
+          <RegistryValue Type="string" Value="JazzPad.new" />
+          <RegistryValue Key="ShellNew" Name="Command" Type="string" Value="&quot;[INSTALLDIR]jazzpad.exe&quot; --new &quot;%1&quot;" />
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+
+    <!-- Puts back what "Make default" replaced, for the user who uninstalls. -->
+    <CustomAction Id="UndoDefault" FileKey="Path" ExeCommand="--undo-default" Execute="immediate" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="UndoDefault" After="InstallInitialize">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

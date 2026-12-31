@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "release/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Every check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - run: npm ci
+      - run: npm run verify
+
+  build:
+    name: Build the installers
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - run: npm ci
+      - run: npm run tauri build
+      - name: Build the test of "Make default"
+        shell: pwsh
+        run: |
+          $built = cargo test --release --no-run --test defaults_seam --message-format json --manifest-path src-tauri/Cargo.toml |
+            ConvertFrom-Json | Where-Object { $_.executable -and $_.target.name -eq 'defaults_seam' }
+          New-Item -ItemType Directory tools | Out-Null
+          Copy-Item $built.executable tools/defaults_seam.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-tools
+          path: tools
+          retention-days: 1
+
+  install:
+    name: Install and uninstall the .${{ matrix.kind }}
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [exe, msi]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installers
+          path: installers
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-tools
+          path: tools
+      - shell: pwsh
+        env:
+          JAZZPAD_TEST_MACHINE: "1"
+        run: |
+          $installer = (Get-ChildItem installers -Recurse -Filter "*.${{ matrix.kind }}").FullName
+          scripts/test-installers.ps1 $installer (Resolve-Path tools/defaults_seam.exe).Path
+      - name: Log of Windows Installer
+        if: failure() && matrix.kind == 'msi'
+        shell: pwsh
+        run: Get-Content install.log, uninstall.log -ErrorAction Ignore | Select-String 'error|return value 3|UndoDefault' | Select-Object -First 60

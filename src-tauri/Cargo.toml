@@ -1,6 +1,6 @@
 [package]
 name = "jazzpad"
-version = "0.1.0"
+version = "1.0.0"
 description = "A simple text and script editor for Windows"
 authors = ["Tom Brewer"]
 edition = "2021"

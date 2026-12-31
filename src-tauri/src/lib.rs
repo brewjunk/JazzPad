@@ -11,7 +11,7 @@ pub mod version;
 
 use defaults::Defaults;
 use files::{FileError, SaveOutcome};
-use launch::{create_new_file, files_in, new_file_in, WaitingFiles};
+use launch::{create_new_file, files_in, new_file_in, undoes_default, WaitingFiles};
 use outside::WebPage;
 use recovery::{Copies, CopyHeader, PartHeader, PART_HEADER};
 use settings::{Remembered, Settings, Tabs, Theme};
@@ -211,6 +211,11 @@ pub fn run() {
     let args: Vec<String> = std::env::args_os()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
+    if undoes_default(&args) {
+        // Uninstalling goes on in any case, and there is no window to show an error in.
+        let _ = defaults::undo_default();
+        return;
+    }
 
     tauri::Builder::default()
         // Must be the first plugin, so that a second JazzPad stops before it does anything.

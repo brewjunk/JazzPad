@@ -1,7 +1,7 @@
 //! Which files a launch asks for, and that none of them is lost.
 
 use jazzpad_lib::files::remove_empty_file;
-use jazzpad_lib::launch::{create_new_file, files_in, new_file_in, WaitingFiles};
+use jazzpad_lib::launch::{create_new_file, files_in, new_file_in, WaitingFiles, undoes_default};
 use std::path::{Path, PathBuf};
 
 #[test]
@@ -48,4 +48,13 @@ fn a_new_file_from_explorer_is_empty_and_untitled_and_replaces_nothing() {
     remove_empty_file(&second).unwrap();
     assert!(first.exists() && !second.exists());
     assert!(create_new_file(&folder.path().join("missing").join("a.jazzpad")).is_err());
+}
+
+#[test]
+fn only_the_exact_flag_undoes_the_default() {
+    let launch = |args: &[&str]| undoes_default(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
+    assert!(launch(&["jazzpad.exe", "--undo-default"]));
+    assert!(!launch(&["jazzpad.exe"]));
+    assert!(!launch(&["jazzpad.exe", "a.txt"]));
+    assert!(!launch(&["jazzpad.exe", "--undo-default", "a.txt"]));
 }

@@ -1,7 +1,7 @@
 //! Uses made-up file types in the real registry, because only Windows knows what opens a file.
 #![cfg(windows)]
 
-use jazzpad_lib::defaults::{make_default_for, Defaults};
+use jazzpad_lib::defaults::{make_default, make_default_for, undo_default_for, Defaults};
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const APP: &str = r"Software\JazzPadTest";
@@ -53,6 +53,25 @@ fn free_types_are_taken_and_chosen_ones_are_left() {
     assert_eq!(get(&format!(r"{APP}\Earlier"), FREE).unwrap(), "");
     assert!(get(&format!(r"{APP}\Earlier"), CHOSEN).is_err());
     assert_eq!(get(&format!(r"Software\Classes\{CHOSEN}"), "").unwrap(), "JazzPadTest.other");
+
+    undo_default_for(APP).unwrap();
+    assert_eq!(get(&format!(r"Software\Classes\{TAKEN}"), "").unwrap(), "JazzPadTest.other");
+    assert_eq!(get(&format!(r"Software\Classes\{CHOSEN}"), "").unwrap(), "JazzPadTest.other");
+    assert!(user.open_subkey(format!(r"Software\Classes\{FREE}")).is_err());
+    assert!(user.open_subkey(format!(r"{APP}\Earlier")).is_err());
+    // Without anything to undo, nothing happens.
+    undo_default_for(APP).unwrap();
+}
+
+/// scripts/test-installers.ps1 runs this after installing JazzPad on a machine that is thrown away.
+#[test]
+#[ignore = "changes the default programs of this PC"]
+fn an_installed_jazzpad_becomes_the_default() {
+    assert_eq!(std::env::var("JAZZPAD_TEST_MACHINE").as_deref(), Ok("1"), "only for a test machine");
+    let defaults = make_default().unwrap();
+    assert_eq!(defaults.total, 39);
+    println!("left: {:?}", defaults.left);
+    assert!(!defaults.left.contains(&".toml".to_string()));
 }
 
 #[test]

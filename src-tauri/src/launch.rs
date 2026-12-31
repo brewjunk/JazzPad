@@ -18,6 +18,14 @@ pub fn files_in(args: &[String], folder: &Path) -> Vec<PathBuf> {
 /// What Explorer puts before the path of a file to create, for "JazzPad file" in its New menu.
 const NEW: &str = "--new";
 
+/// What the uninstaller of the .msi asks for.
+const UNDO_DEFAULT: &str = "--undo-default";
+
+/// Whether a launch only has to put the earlier default programs back.
+pub fn undoes_default(args: &[String]) -> bool {
+    matches!(args, [_, flag] if flag == UNDO_DEFAULT)
+}
+
 /// The path that Explorer suggests for a new file, if a launch asks for one.
 pub fn new_file_in(args: &[String]) -> Option<&Path> {
     match args {
