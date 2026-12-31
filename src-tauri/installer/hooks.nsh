@@ -147,6 +147,9 @@
   DeleteRegKey SHCTX "${APPLICATION}"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}"
   DeleteRegKey SHCTX "${CAPABILITIES}"
+  ; Tauri leaves the folder here for a later installation.
+  DeleteRegValue SHCTX "Software\${PRODUCTNAME}\${PRODUCTNAME}" ""
+  DeleteRegKey /ifempty SHCTX "Software\${PRODUCTNAME}\${PRODUCTNAME}"
   DeleteRegKey /ifempty SHCTX "Software\${PRODUCTNAME}"
   !insertmacro TellExplorer
 !macroend
