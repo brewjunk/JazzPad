@@ -109,7 +109,7 @@ Windows only, for personal use: a normal installer, no Microsoft Store package. 
 
 ## Tickets
 
-The work is split into 13 tickets. A ticket can start once the ones it waits for are done. GitHub holds the working copy, under [issue #1](https://github.com/brewjunk/JazzPad/issues/1), which also has the user stories and the technical and testing decisions. If a review changes a ticket, change it in both places.
+The work is split into 14 tickets. A ticket can start once the ones it waits for are done. GitHub holds the working copy, under [issue #1](https://github.com/brewjunk/JazzPad/issues/1), which also has the user stories and the technical and testing decisions. If a review changes a ticket, change it in both places.
 
 | Ticket | Waits for |
 |---|---|
@@ -126,6 +126,7 @@ The work is split into 13 tickets. A ticket can start once the ones it waits for
 | [#12](https://github.com/brewjunk/JazzPad/issues/12) Installer, file types and "Make default" | #5 |
 | [#13](https://github.com/brewjunk/JazzPad/issues/13) Menus, Diff switch and Help | #8, #12 |
 | [#14](https://github.com/brewjunk/JazzPad/issues/14) One-click default, JazzPad File in the New menu, and file types when saving | #12, #13 |
+| [#15](https://github.com/brewjunk/JazzPad/issues/15) Check the syntax, tidy up JSON, and hard hats on every icon | #12, #13 |
 
 ### #2: Open, edit and save one file safely
 
@@ -303,3 +304,14 @@ I make JazzPad the default with one click, create a JazzPad file from Explorer's
 - [ ] Explorer's New menu has "JazzPad File" with JazzPad's icon; it creates an empty `Untitled` in that folder and opens it
 - [ ] The first save of that file asks for a name and type, and the empty `Untitled` goes away
 - [ ] The save dialog lists the file types, starts with the one that fits, and adds the extension of the one picked; "All files" adds none
+
+### #15: Check the syntax, tidy up JSON, and hard hats on every icon
+
+I check a code or data file for mistakes when I ask for it, tidy up JSON, and tell the icons of JazzPad from those of JazzDocs by the hard hat.
+
+- [ ] "Check" at the right of the title bar, and F7, look for mistakes only when asked, and never change or run the text
+- [ ] It turns into a green tick or the number of problems, which are underlined and listed below the text; F8 goes to the next one
+- [ ] JSON, YAML, TOML, XML, JavaScript and TypeScript are checked exactly by JazzPad, Python and PowerShell by the programs on this PC
+- [ ] HTML, CSS, SCSS, Rust and PHP are checked roughly, and the panel says so; other languages cannot be checked
+- [ ] "Tidy up JSON" indents a JSON file anew in one step of undo, and leaves one with mistakes alone
+- [ ] The TXT, LOG and CODE icons show Jazz with his hard hat
