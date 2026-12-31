@@ -11,7 +11,7 @@ An old-school text editor that opens any text or script file, highlights it prop
 - **Files:** new, open, save and save as. Open by drag and drop, from the command line, or with "Open with" in Explorer.
 - **Tabs:** one window. A file opened from Explorer becomes a tab in it. Unsaved tabs are marked. The last tabs reopen at start.
 - **Highlighting:** the language comes from the file name or extension, and can be changed by hand. Unknown files are plain text. It stays on for large files.
-- **Editing:** line numbers, undo and redo, auto-indent, Tab to indent (the file's own style, or 4 spaces), matching brackets, go to line, word wrap (starts on for `.txt` and `.log`, off for code).
+- **Editing:** line numbers, undo and redo, auto-indent, Tab to indent (the file's own style, or 4 spaces), matching brackets (at the cursor, or else the nearest pair around it), go to line, word wrap (starts on for `.txt` and `.log`, off for code).
 - **Find and replace:** match case, whole word and regular expressions.
 - **Diff mode:** compares two open tabs side by side, view-only. A switch at the right of the title bar turns it on and shows the open tabs to pick from. The first tab picked goes on the left, the second on the right. Removed is red, added is green. Ctrl+Down and Ctrl+Up go to the next and previous change.
 - **Look:** JazzDocs' title bar and tabs, light and dark themes (following Windows until one is picked), zoom, and one bundled coding font (JetBrains Mono). No toolbar.

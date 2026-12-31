@@ -18,6 +18,7 @@ import { tags } from "@lezer/highlight";
 import { fileIndentation } from "./indentation";
 import { keepColouring } from "./keepColouring";
 import { searching } from "./search";
+import { surroundingBrackets } from "./surroundingBrackets";
 
 // The colours are variables from app.css, which has them for light and dark.
 const colours = HighlightStyle.define([
@@ -93,6 +94,7 @@ export const editorSetup: Extension = [
   highlightActiveLineGutter(),
   history(),
   bracketMatching(),
+  surroundingBrackets,
   indentOnInput(),
   fileIndentation,
   searching,

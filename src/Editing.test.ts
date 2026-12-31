@@ -1,6 +1,6 @@
 import { waitFor } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
-import { editor, select, shownText, startWith, type } from "./test/app";
+import { editor, select, shownText, startWith, type, view } from "./test/app";
 
 describe("editing", () => {
   it("shows line numbers", async () => {
@@ -27,6 +27,28 @@ describe("editing", () => {
     select([1, 1]);
     const marked = [...document.querySelectorAll(".cm-matchingBracket")];
     expect(marked.map((element) => element.textContent)).toEqual(["(", ")"]);
+  });
+
+  // "|" is the cursor, and "«" and "»" stand before the brackets that must be marked.
+  it.each([
+    ["the nearest pair", "a.c", "cpp", "int f(int a) «{\n  g(1);\n  re|turn a;\n»}\n"],
+    ["round brackets inside others", "a.c", "cpp", "int f() {\n  g«(1, a[0], 2|2»);\n}\n"],
+    ["not those in strings and comments", "a.c", "cpp", "void f() «{\n  g(\"}\"); // }\n  x| = '}';\n  /* } */\n»}\n"],
+    ["in a language with a simple colourer", "a.lua", "lua", "t = «{\n  a = \"}\", -- }\n  bb| = 2,\n»}\n"],
+    ["in code inside a string", "a.js", "javascript", "f(`) ${g«(aa|a»)} )`);\n"],
+    ["nothing outside all brackets", "a.c", "cpp", "int f() {}\nint a|b;\nint g() {}\n"],
+    ["nothing where they do not add up", "a.c", "cpp", "int f() {\n  g(1];\n  re|turn;\n}\n"],
+  ])("marks the brackets around the cursor: %s", async (_, name, language, picture) => {
+    const text = picture.replace(/[|«»]/g, "");
+    const at = (sign: string) => picture.slice(0, picture.indexOf(sign)).replace(/[|«»]/g, "").length;
+    await startWith(text, `C:/${name}`);
+    await waitFor(() => expect(editor()).toHaveAttribute("data-language", language));
+    view().dispatch({ selection: { anchor: at("|") } });
+    const marked = () =>
+      [...editor().querySelectorAll(".cm-matchingBracket")].map((element) => view().posAtDOM(element));
+    await waitFor(() => expect(marked()).toEqual(picture.includes("«") ? [at("«"), at("»")] : []));
+    view().dispatch({ selection: { anchor: at("|"), head: at("|") + 1 } });
+    expect(marked()).toEqual([]);
   });
 });
 
