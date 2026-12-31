@@ -14,12 +14,16 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds = 30) {
   do { if (& $Condition) { return $true }; Start-Sleep -Milliseconds 300 } while ((Get-Date) -lt $end)
   return $false
 }
-function Get-Default([string]$Key) { (Get-Item -LiteralPath "Registry::$Key" -ErrorAction Ignore).GetValue('') }
+# Nothing if the key does not exist. The value without a name is the default one.
+function Get-Value([string]$Key, [string]$Name = '') {
+  $found = Get-Item -LiteralPath "Registry::$Key" -ErrorAction Ignore
+  if ($found) { $found.GetValue($Name) }
+}
 function Find-Traces {
   foreach ($root in 'HKCU\Software\Classes', 'HKLM\Software\Classes', 'HKCU\Software\JazzPad', 'HKLM\Software\JazzPad',
       'HKCU\Software\RegisteredApplications', 'HKLM\Software\RegisteredApplications') {
     # Windows itself notes the names of programs that ran in MuiCache.
-    reg query $root /s /f jazzpad 2>$null | Where-Object { $_ -match 'jazzpad' -and $_ -notmatch 'MuiCache|FriendlyAppName|ApplicationCompany' }
+    cmd /c "reg query $root /s /f jazzpad 2>nul" | Where-Object { $_ -match 'jazzpad' -and $_ -notmatch 'MuiCache|FriendlyAppName|ApplicationCompany' }
   }
 }
 function Get-Window { Get-Process jazzpad -ErrorAction Ignore | Where-Object MainWindowTitle | Select-Object -First 1 }
@@ -33,7 +37,7 @@ $hive = if ($isMsi) { 'HKLM' } else { 'HKCU' }
 $folder = if ($isMsi) { "$env:ProgramFiles\JazzPad" } else { "$env:LOCALAPPDATA\JazzPad" }
 $app = "$folder\jazzpad.exe"
 $untouched = '.bat', '.cmd', '.vbs', '.reg', '.md', '.html', '.svg', '.txt', '.xml', '.js'
-$before = @{}; foreach ($type in $untouched) { $before[$type] = Get-Default "HKEY_CLASSES_ROOT\$type" }
+$before = @{}; foreach ($type in $untouched) { $before[$type] = Get-Value "HKEY_CLASSES_ROOT\$type" }
 Assert-That 'the machine has no JazzPad yet' (-not (Find-Traces))
 # One type that has a program already, which uninstalling must bring back.
 [void](New-Item 'HKCU:\Software\Classes\.lua' -Force -Value 'txtfile')
@@ -53,17 +57,17 @@ if ($isMsi) {
 $menus = "$env:APPDATA\Microsoft\Windows\Start Menu", "$env:ProgramData\Microsoft\Windows\Start Menu"
 Assert-That 'is in the Start menu' ([bool](Get-ChildItem $menus -Recurse -Filter 'JazzPad.lnk' -ErrorAction Ignore))
 foreach ($kind in 'txt', 'log', 'code') {
-  $icon = (Get-Default "$hive\Software\Classes\JazzPad.$kind\DefaultIcon") -replace ',0$'
+  $icon = (Get-Value "$hive\Software\Classes\JazzPad.$kind\DefaultIcon") -replace ',0$'
   Assert-That "has the $kind icon" ($icon -and (Test-Path $icon)) $icon
-  $command = Get-Default "$hive\Software\Classes\JazzPad.$kind\shell\open\command"
+  $command = Get-Value "$hive\Software\Classes\JazzPad.$kind\shell\open\command"
   Assert-That "opens $kind files with the program" ($command -eq "`"$app`" `"%1`"") $command
 }
 $types = (Get-Item -LiteralPath "Registry::$hive\Software\JazzPad\Capabilities\FileAssociations").Property
 Assert-That 'offers 39 types in Windows settings' ($types.Count -eq 39) $types.Count
-foreach ($type in $untouched) { Assert-That "leaves $type alone" ((Get-Default "HKEY_CLASSES_ROOT\$type") -eq $before[$type]) }
+foreach ($type in $untouched) { Assert-That "leaves $type alone" ((Get-Value "HKEY_CLASSES_ROOT\$type") -eq $before[$type]) }
 
 $work = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "installed $PID")
-$new = (Get-Item -LiteralPath "Registry::$hive\Software\Classes\.jazzpad\ShellNew").GetValue('Command')
+$new = Get-Value "$hive\Software\Classes\.jazzpad\ShellNew" 'Command'
 Assert-That 'is in the New menu' ($new -eq "`"$app`" --new `"%1`"") $new
 Start-Process $app -ArgumentList '--new', "`"$work\New JazzPad File.jazzpad`""
 Assert-That 'creates a new file' (Wait-Until { Test-Path "$work\Untitled" })
@@ -84,8 +88,8 @@ if ($isMsi) {
 Assert-That 'the program is gone' (Wait-Until { -not (Test-Path $folder) }) (Get-ChildItem $folder -ErrorAction Ignore)
 [void](Wait-Until { -not (Find-Traces) } 10)
 Assert-That 'the registry is clean' (-not (Find-Traces)) ((Find-Traces) -join "`n")
-Assert-That 'the earlier program is back' ((Get-Default 'HKCU\Software\Classes\.lua') -eq 'txtfile') (Get-Default 'HKCU\Software\Classes\.lua')
-foreach ($type in $untouched) { Assert-That "$type is as before" ((Get-Default "HKEY_CLASSES_ROOT\$type") -eq $before[$type]) }
+Assert-That 'the earlier program is back' ((Get-Value 'HKCU\Software\Classes\.lua') -eq 'txtfile') (Get-Value 'HKCU\Software\Classes\.lua')
+foreach ($type in $untouched) { Assert-That "$type is as before" ((Get-Value "HKEY_CLASSES_ROOT\$type") -eq $before[$type]) }
 Assert-That 'the files of the user are still there' (Test-Path "$work\double click.toml")
 
 Write-Host "`n$script:failures failed"
