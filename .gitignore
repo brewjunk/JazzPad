@@ -6,3 +6,4 @@ src-tauri/gen/schemas/
 Thumbs.db
 *.log
 .claude/settings.local.json
+/.handoff.md
