@@ -38,10 +38,18 @@ Assert-That 'the machine has no JazzPad yet' (-not (Find-Traces))
 # One type that has a program already, which uninstalling must bring back.
 [void](New-Item 'HKCU:\Software\Classes\.lua' -Force -Value 'txtfile')
 
+# What the .exe leaves behind: the folder of one user, where an installation for everyone must not go.
+$left = 'HKCU:\Software\JazzPad\JazzPad'
+if ($isMsi) { [void](New-Item $left -Force -Value "$env:LOCALAPPDATA\JazzPad") }
+
 $install = if ($isMsi) { Start-Process msiexec -ArgumentList '/i', "`"$Installer`"", '/qn', '/l*v', 'install.log' -Wait -PassThru }
   else { Start-Process $Installer -ArgumentList '/S' -Wait -PassThru }
 Assert-That 'installs' ($install.ExitCode -eq 0) $install.ExitCode
 Assert-That 'the program is there' (Test-Path $app)
+if ($isMsi) {
+  Assert-That 'not in the folder of one user' (-not (Test-Path "$env:LOCALAPPDATA\JazzPad"))
+  Remove-Item 'HKCU:\Software\JazzPad' -Recurse
+}
 $menus = "$env:APPDATA\Microsoft\Windows\Start Menu", "$env:ProgramData\Microsoft\Windows\Start Menu"
 Assert-That 'is in the Start menu' ([bool](Get-ChildItem $menus -Recurse -Filter 'JazzPad.lnk' -ErrorAction Ignore))
 foreach ($kind in 'txt', 'log', 'code') {

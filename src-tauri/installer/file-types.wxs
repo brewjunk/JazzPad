@@ -67,6 +67,16 @@
       </Component>
     </DirectoryRef>
 
+    <!-- Tauri's template also looks for the folder in HKCU, where the .exe leaves the one of a single
+         user, and any user can write. An installation for everyone must not go there: only an earlier
+         one for everyone, or a folder given on the command line, replaces Program Files. -->
+    <Property Id="EARLIERFOLDER">
+      <RegistrySearch Id="EarlierFolderForEveryone" Root="HKLM" Key="Software\JazzPad\JazzPad" Name="InstallDir" Type="raw" Win64="yes" />
+    </Property>
+    <SetProperty Action="KeepGivenFolder" Id="GIVENFOLDER" Value="[INSTALLDIR]" Before="AppSearch" Sequence="first">INSTALLDIR</SetProperty>
+    <SetProperty Action="UseProgramFiles" Id="INSTALLDIR" Value="[ProgramFiles64Folder]JazzPad\" After="AppSearch" Sequence="first">NOT Installed AND NOT EARLIERFOLDER AND NOT GIVENFOLDER</SetProperty>
+    <SetProperty Action="UseGivenFolder" Id="INSTALLDIR" Value="[GIVENFOLDER]" After="UseProgramFiles" Sequence="first">NOT Installed AND GIVENFOLDER</SetProperty>
+
     <!-- Puts back what "Make default" replaced, for the user who uninstalls. -->
     <CustomAction Id="UndoDefault" FileKey="Path" ExeCommand="--undo-default" Execute="immediate" Return="ignore" />
     <InstallExecuteSequence>
