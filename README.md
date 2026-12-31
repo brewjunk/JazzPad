@@ -25,6 +25,8 @@ Get JazzPad for 64-bit Windows from [GitHub Releases](https://github.com/brewjun
 
 Do not install both. To change from one to the other, uninstall JazzPad first.
 
+JazzPad does not update itself. To update, close it and run the newest installer of the same kind. Your settings and tabs stay.
+
 ### Windows shows a warning?
 
 That is expected. The installers are not code-signed, so Windows does not recognise the publisher.
